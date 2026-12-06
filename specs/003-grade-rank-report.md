@@ -1,6 +1,6 @@
 # 003 定级、排序、简报与复核回写
 
-- 状态：未做
+- 状态：进行中
 - 需求映射：`NL-08` / `NL-09` / `NL-10` / `NL-11` / `NL-13`（P0 收口切片）
 - 依赖：002（候选表）、D-006（`derived` 不进定级）、D-003（删除假指标）
 - 本切片不引入的新对象：无（`alarm` 在此新建）
@@ -152,4 +152,31 @@ GET  /api/v1/batches/{id}/evidence/{evidence_id}  -> 图片（白名单目录内
 ### 7.3 未完成与已知限制
 
 - 校准未做，等级分布不能作为效果结论。
+- 合成数据端到端已跑通（2 组配对 + 1 组缺路）；真实 10 组与人工复核未做（等待 001/002 产物）。
+- 证据寻址（白名单目录 + 路径穿越防护）已实现；`GET /api/v1/batches/{id}/evidence/{evidence_id}` 已接 FastAPI 并有 200/404/穿越用例。
+- `POST /grade`、`GET /report`、`POST /review` 已接 FastAPI，批次状态用 SQLite（D-005）；重复 `grade` 确定性一致，复核按最后一次结论重算并保留旧版本。服务入口强制 loopback（`127.0.0.1`/`::1`/`localhost`），前端页面与真实 10 组样本未接入。
+
+### 7.4 分任务证据
+
+| 任务 | 命令 | 结果 |
+|---|---|---|
+| 10 `grade()` + 断言 | `.venv/bin/pytest -q tests/test_grade.py` | 14 passed；红：`ModuleNotFoundError: No module named 'nightlens.grade'` |
+| 10 全量门禁 | `bash scripts/check.sh` | tests 48 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 11 `rank()` + 预算 | `.venv/bin/pytest -q tests/test_rank.py` | 10 passed；红：`ModuleNotFoundError: No module named 'nightlens.rank'` |
+| 11 全量门禁 | `bash scripts/check.sh` | tests 58 passed，ruff 0，mypy 0 |
+| 12 模板简报 + 降级 | `.venv/bin/pytest -q tests/test_report.py` | 8 passed；红：`ModuleNotFoundError: No module named 'nightlens.report'` |
+| 12 全量门禁 | `bash scripts/check.sh` | tests 66 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 13 `reviews` 回写 + 版本号 | `.venv/bin/pytest -q tests/test_review.py` | 9 passed；红：`ModuleNotFoundError: No module named 'nightlens.review'` |
+| 13 全量门禁 | `bash scripts/check.sh` | tests 75 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| NL-12 证据寻址 + 白名单 | `.venv/bin/pytest -q tests/test_evidence.py` | 13 passed；红：`ImportError: cannot import name 'save_crop'` |
+| NL-12 证据 HTTP 路由 | `.venv/bin/pytest -q tests/test_api.py` | 6 passed；红：`ModuleNotFoundError: No module named 'nightlens.api'`；200 PNG、未知批次/id 404、`..%2F` 不泄露 |
+| NL-13 三种降级演示 | `.venv/bin/pytest -q tests/test_degradation.py` | 4 passed；关 VLM、关融合、截断尾行续跑各一条，合成数据 |
+| NL-13 全量门禁 | `bash scripts/check.sh` | tests 175 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 接口层 定级/报告/复核 | `.venv/bin/pytest -q tests/test_store.py tests/test_api.py` | store 8 passed + API 12 passed；红：`ModuleNotFoundError: No module named 'nightlens.store'`，脏候选路由红为 `DerivedCandidateError`；新增 422 `invalid_candidate` |
+| 接口层 全量门禁 | `bash scripts/check.sh` | tests 190 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 接口层 loopback 入口 | `.venv/bin/pytest -q tests/test_api.py` | 15 passed；红：`NameError: validate_host`；非回环地址在启动前返回 2，不建 state.db |
+| 接口层 全量门禁 | `bash scripts/check.sh` | tests 193 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| NL-12 全量门禁 | `bash scripts/check.sh` | tests 128 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 切片间胶水 + 合成端到端 | `.venv/bin/pytest -q tests/test_pipeline.py` | 7 passed；红：`ModuleNotFoundError: No module named 'nightlens.pipeline'` |
+| 胶水全量门禁 | `bash scripts/check.sh` | tests 146 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 

@@ -66,3 +66,19 @@
 - **决定**：P0 直接吃配对图目录，抽帧作为 NL-01 的后续版本。材料中如实说明「演示数据由公开数据集合成，入口为配对关键帧」。拒绝「假装输入就是视频」——演示里放一段视频但实际传图片，一问就穿。
 - **后果**：真实数据接入要补一层；不影响 P0 验收。
 
+---
+
+## D-009 用 uv 建本地 venv，钉住测试与图像依赖
+
+- **背景**：开发机为 Mac，系统 Python 3.9，且没有 pytest / numpy / opencv；`scripts/check.sh` 因此长期跳过测试与静态检查，门禁只能空转。S-001 未跑，但不能让“没有测试”变成常态。
+- **决定**：用 `uv` 建 `.venv`（CPython 3.12.16），依赖写进 `pyproject.toml`：运行期 `numpy 2.5.5`、`opencv-python-headless 5.1.0.95`、`Pillow 13.0.0`、`PyYAML 6.0.4`；开发组 `pytest 9.2.0`、`ruff 0.17.6`、`mypy 2.4.1`。`check.sh` 优先使用 `.venv/bin/*`。拒绝“测试只在作者机器上能跑”——解释器不统一，红绿都不可信。
+- **后果**：仓库多一个 `.venv`（已 gitignore，不入库）和 `uv.lock`；换机器先 `uv sync`。`opencv-python-headless` 不带 GUI，适合 CI；若后续要做可视化，需换 `opencv-python`，二者不能同时装。许可证：numpy BSD-3、OpenCV Apache-2.0、Pillow HPND、PyYAML MIT、pytest/ruff/mypy 均 MIT。
+
+---
+
+## D-010 数据只用 LLVIP；Qwen2.5-VL-3B 按非商业研究许可使用
+
+- **背景**：S-003 核对官方来源后确认：TarDAL 为 GPL-3.0、YOLOX 为 Apache-2.0；LLVIP 为非商业研究许可并要求引用；M3FD 仓库未声明数据集许可；Qwen2.5-VL-3B-Instruct 的 HF 许可为 `qwen-research`（仅非商业），7B 才为 Apache-2.0。原规格把 3B 写成 Apache-2.0，会留合规缺口。
+- **决定**：提交包与演示只使用 LLVIP，材料附论文引用与非商业声明；M3FD 仅本地实验，取得作者书面授权前不进入提交包；3B 仅用于非商业赛事，提交包附 Qwen Research License 与“Built with Qwen”声明；若赛事要求商用授权，改用 7B（Apache-2.0）或取得官方授权，并重测显存/耗时。拒绝“仓库没写许可就当能用”，也拒绝“先用了再补授权”。
+- **后果**：S-002 的模型结论需注明许可前提；8 GB 路径与 3B 绑定，商用备选 7B 的显存门槛更高；`需求文档.md` 的“只用有明确许可的数据集”约束继续有效。以上为工程合规核对，不构成法律意见。详见 `specs/spikes/S-003-data-license.md`。
+

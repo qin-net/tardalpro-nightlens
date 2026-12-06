@@ -4,19 +4,19 @@
 
 | 功能ID | 归属切片 | 状态 | 证据 |
 |---|---|---|---|
-| NL-01 | 001-ingest-qc-fuse | 未做 | — |
-| NL-02 | 001-ingest-qc-fuse | 未做 | — |
+| NL-01 | 001-ingest-qc-fuse | 进行中 | 扫描/配对/16 MB 13 passed（`tests/test_ingest.py`）；manifest 7 passed；CLI/续跑/退出码 9 passed（`tests/test_batch.py`）；10 组真实跑批待 S-001 |
+| NL-02 | 001-ingest-qc-fuse | 完成 | 质检四函数单测 8 passed（`tests/test_qc.py`）；过暗/模糊/错位/尺寸不符各有用例 |
 | NL-03 | 001-ingest-qc-fuse | 未做 | — |
-| NL-04 | 002-detect-associate | 未做 | — |
-| NL-05 | 002-detect-associate | 未做 | — |
-| NL-06 | 004-vlm-verify | 未做 | — |
-| NL-07 | 004-vlm-verify | 阻塞 | 等待 S-002 结论 |
-| NL-08 | 003-grade-rank-report | 未做 | — |
-| NL-09 | 003-grade-rank-report | 未做 | — |
-| NL-10 | 003-grade-rank-report | 未做 | — |
-| NL-11 | 003-grade-rank-report | 未做 | — |
-| NL-12 | 横切（001–004） | 未做 | — |
-| NL-13 | 003-grade-rank-report | 未做 | — |
+| NL-04 | 002-detect-associate | 进行中 | IR 预处理固定 + 单测 7 passed（`tests/test_preprocess.py`）；`detect()` 待权重 |
+| NL-05 | 002-detect-associate | 完成 | `associate()` 单测 9 passed（`tests/test_associate.py`）；单源保留、派生不投票 |
+| NL-06 | 004-vlm-verify | 完成 | 裁剪 + `evidence_id` + 缓存键单测 9 passed（`tests/test_crop.py`）；贴边截取、内容寻址、`save_crop` 落盘 |
+| NL-07 | 004-vlm-verify | 阻塞 | `verify()` 11 passed；后端/Ollama/定级 14 passed；`--no-vlm` 回归 6 passed；transformers 与 S-002 未验证 |
+| NL-08 | 003-grade-rank-report | 完成 | `grade()` R0–R7 单测 14 passed（`tests/test_grade.py`）；SQLite 定级/候选计数 8 passed（`tests/test_store.py`）；`derived` 断言与降级封顶生效 |
+| NL-09 | 003-grade-rank-report | 完成 | `rank()` 排序/预算单测 10 passed（`tests/test_rank.py`）；超预算提示与延迟项计数已接 store |
+| NL-10 | 003-grade-rank-report | 完成 | 简报单测 9 passed（`tests/test_report.py`）；渲染失败降级仅 JSON，合成批次端到端已出双文件；`GET /report` + 版本查询已接 |
+| NL-11 | 003-grade-rank-report | 完成 | 复核回写/版本化单测 9 passed（`tests/test_review.py`）；`report_v2` 不覆盖 `v1`；API 复核 12 passed，非法 verdict 422 不写库 |
+| NL-12 | 横切（001–004） | 完成 | `EvidenceStore` 寻址/穿越/符号链接防护 13 passed（`tests/test_evidence.py`）；证据 HTTP 200/404/穿越 6 passed（`tests/test_api.py`） |
+| NL-13 | 003-grade-rank-report | 完成 | 断点续跑 11 passed（`tests/test_checkpoint.py`）；三种降级演示 4 passed（`tests/test_degradation.py`）：关 VLM→`not_run` 规则仍定级、关融合→无 derived 仍出简报、截断尾行续跑；`--no-vlm` 回归 6 passed |
 | NL-14 | 未成规格 | 未做 | 等接口定型 |
 | NL-15 | 未成规格 | 未做 | 等官方答复 |
 | NL-16 | 未成规格 | 未做 | P1 |

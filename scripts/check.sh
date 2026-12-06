@@ -4,6 +4,19 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 
+# 优先使用项目 venv，保证本机与 CI 跑的是同一套依赖。
+if [ -x .venv/bin/python ]; then
+  PYTHON=.venv/bin/python
+  PYTEST=.venv/bin/pytest
+  RUFF=.venv/bin/ruff
+  MYPY=.venv/bin/mypy
+else
+  PYTHON=python3
+  PYTEST=pytest
+  RUFF=ruff
+  MYPY=mypy
+fi
+
 failed=()
 skipped=()
 
@@ -19,12 +32,12 @@ skip() {
   skipped+=("$name: $reason")
 }
 
-step "secrets"      python3 scripts/check_secrets.py
-step "requirements" python3 scripts/check_requirements.py
+step "secrets"      "$PYTHON" scripts/check_secrets.py
+step "requirements" "$PYTHON" scripts/check_requirements.py
 
 if [ -d tests ]; then
-  if command -v pytest >/dev/null 2>&1; then
-    step "tests" pytest -q
+  if [ -x "$PYTEST" ] || command -v "$PYTEST" >/dev/null 2>&1; then
+    step "tests" "$PYTEST" -q
   else
     skip "tests" "pytest 未安装"
   fi
@@ -32,14 +45,14 @@ else
   skip "tests" "tests/ 尚未建立，切片 001 完成前必须补上"
 fi
 
-if command -v ruff >/dev/null 2>&1; then
-  step "lint" ruff check .
+if [ -x "$RUFF" ] || command -v "$RUFF" >/dev/null 2>&1; then
+  step "lint" "$RUFF" check .
 else
   skip "lint" "ruff 未安装"
 fi
 
-if command -v mypy >/dev/null 2>&1; then
-  step "typecheck" mypy --ignore-missing-imports nightlens
+if [ -x "$MYPY" ] || command -v "$MYPY" >/dev/null 2>&1; then
+  step "typecheck" "$MYPY" --ignore-missing-imports nightlens
 else
   skip "typecheck" "mypy 未安装"
 fi

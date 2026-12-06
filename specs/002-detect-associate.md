@@ -1,6 +1,6 @@
 # 002 双源检测与跨源关联
 
-- 状态：未做
+- 状态：进行中
 - 需求映射：`NL-04` / `NL-05`（覆盖到「候选表」，不含复核、定级）
 - 依赖：001（融合图与 `pairs.jsonl`）、D-006（双源独立性）
 - 本切片不引入的新对象：`alarm`、`level`
@@ -127,4 +127,15 @@ associate(vi_boxes: list[Box], ir_boxes: list[Box], fused_boxes: list[Box]) -> l
 ### 7.3 未完成与已知限制
 
 - 校准未做，阈值是默认值 → 所有等级结论在此阶段只能算实验。
+- `detect()` 未开始：依赖 YOLOX 权重与 S-003 许可结论。
+- `associate()` 尚未接入 001 的 `pairs.jsonl`。
+
+### 7.4 分任务证据
+
+| 任务 | 命令 | 结果 |
+|---|---|---|
+| 7 IR 预处理固定 | `.venv/bin/pytest -q tests/test_preprocess.py` | 7 passed；红：`ModuleNotFoundError: No module named 'nightlens.preprocess'` |
+| 7 全量门禁 | `bash scripts/check.sh` | tests 25 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 8 `associate()` | `.venv/bin/pytest -q tests/test_associate.py` | 9 passed；红：`ModuleNotFoundError: No module named 'nightlens.associate'` |
+| 8 全量门禁 | `bash scripts/check.sh` | tests 34 passed，ruff 0，mypy 0 |
 

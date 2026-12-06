@@ -1,0 +1,179 @@
+import pytest
+
+from nightlens.report import Anomaly
+from nightlens.review import InvalidVerdictError
+from nightlens.store import (
+    AlarmNotFound,
+    BatchNotFound,
+    BatchStore,
+    CandidateRecord,
+    ReportNotFound,
+)
+
+
+def _candidate(
+    candidate_id: str,
+    support: tuple[str, ...],
+    *,
+    q_pair: str = "ok",
+    vlm: str = "not_run",
+    fused: bool = False,
+    area: float = 1.0,
+    ts: str = "20261121T234000",
+) -> CandidateRecord:
+    return CandidateRecord(
+        id=candidate_id,
+        support=support,
+        q_pair=q_pair,
+        derived_fused=fused,
+        n_independent=len(support),
+        vlm=vlm,
+        evidence_ids=(f"E{candidate_id}",),
+        box_area=area,
+        ts=ts,
+    )
+
+
+def _store(tmp_path, candidates) -> BatchStore:
+    store = BatchStore(tmp_path / "state.db")
+    store.create_batch(
+        "B1",
+        candidates,
+        anomalies=(Anomaly("camX", ("missing_vi",)),),
+        manifest_ref="runs/1",
+    )
+    return store
+
+
+def test_grade_counts_all_levels_and_excludes_reject(tmp_path) -> None:
+    store = _store(
+        tmp_path,
+        [
+            _candidate("c1", ("vi", "ir"), vlm="confirm"),
+            _candidate("c2", ("vi", "ir")),
+            _candidate("c3", ("ir",), vlm="confirm"),
+            _candidate("c4", ("ir",)),
+            _candidate("c5", ("vi",), q_pair="reject"),
+        ],
+    )
+
+    summary = store.grade("B1")
+
+    assert summary.counts == {"high": 2, "mid": 1, "pending": 1, "normal": 0}
+    assert [card.level for card in summary.queue] == ["high", "high", "mid", "pending"]
+    assert [card.id for card in summary.queue] == ["AL-c3", "AL-c1", "AL-c2", "AL-c4"]
+    report = store.report("B1")
+    assert report["version"] == 1
+    assert report["counts"] == summary.counts
+    assert len(report["queue"]) == 4
+    assert report["anomalies"] == [
+        {"clip_id": "camX", "reasons": ["missing_vi"], "paths": []}
+    ]
+    assert report["manifest_ref"] == "runs/1"
+
+
+def test_deferred_candidates_still_counted_in_report(tmp_path) -> None:
+    store = _store(
+        tmp_path,
+        [
+            _candidate("c1", ("vi", "ir"), area=2.0),
+            _candidate("c2", ("vi", "ir"), area=1.0),
+        ],
+    )
+
+    summary = store.grade("B1", budget=1)
+
+    assert len(summary.queue) == 1
+    assert summary.over_budget is False
+    report = store.report("B1")
+    assert report["counts"]["mid"] == 2
+    assert len(report["queue"]) == 1
+
+
+def test_oversized_high_queue_reports_budget_suggestion(tmp_path) -> None:
+    store = _store(
+        tmp_path,
+        [_candidate(f"c{index}", ("ir",), vlm="confirm") for index in range(3)],
+    )
+
+    summary = store.grade("B1", budget=2)
+
+    assert len(summary.queue) == 3
+    assert summary.over_budget is True
+    assert summary.suggestion == "今晚超预算，建议优先 c0/c1/c2"
+
+
+def test_review_regrades_and_versions_report(tmp_path) -> None:
+    store = _store(tmp_path, [_candidate("c1", ("ir",))])
+    store.grade("B1")
+    assert store.report("B1")["counts"]["pending"] == 1
+
+    outcome = store.review("AL-c1", "reject", reviewer="ops")
+
+    assert outcome.level_after == "normal"
+    assert outcome.report_version == 2
+    assert store.report("B1")["version"] == 2
+    assert store.report("B1")["counts"] == {
+        "high": 0,
+        "mid": 0,
+        "pending": 0,
+        "normal": 1,
+    }
+    assert store.report("B1", version=1)["counts"]["pending"] == 1
+
+
+def test_last_review_wins_and_history_is_kept(tmp_path) -> None:
+    store = _store(tmp_path, [_candidate("c1", ("ir",))])
+    store.grade("B1")
+
+    first = store.review("AL-c1", "confirm", reviewer="ops")
+    second = store.review("AL-c1", "reject", reviewer="ops")
+
+    assert (first.report_version, first.level_after) == (2, "high")
+    assert (second.report_version, second.level_after) == (3, "normal")
+    history = store.reviews_for_alarm("AL-c1")
+    assert [review.verdict for review in history] == ["confirm", "reject"]
+
+
+def test_invalid_verdict_does_not_write_or_version(tmp_path) -> None:
+    store = _store(tmp_path, [_candidate("c1", ("ir",))])
+    store.grade("B1")
+
+    with pytest.raises(InvalidVerdictError):
+        store.review("AL-c1", "maybe", reviewer="ops")
+
+    assert store.reviews_for_alarm("AL-c1") == ()
+    assert store.report("B1")["version"] == 1
+
+
+def test_unknown_batch_alarm_and_report(tmp_path) -> None:
+    store = _store(tmp_path, [_candidate("c1", ("ir",))])
+
+    with pytest.raises(BatchNotFound):
+        store.grade("missing")
+    with pytest.raises(ReportNotFound):
+        store.report("B1")
+    with pytest.raises(ReportNotFound):
+        store.report("B1", version=9)
+    store.grade("B1")
+    with pytest.raises(AlarmNotFound):
+        store.review("AL-missing", "confirm")
+
+
+def test_grade_is_deterministic_on_rerun(tmp_path) -> None:
+    store = _store(
+        tmp_path,
+        [
+            _candidate("c1", ("vi", "ir")),
+            _candidate("c2", ("ir",), vlm="confirm"),
+        ],
+    )
+
+    first = store.grade("B1")
+    second = store.grade("B1")
+
+    assert first.counts == second.counts
+    assert [(card.id, card.level) for card in first.queue] == [
+        (card.id, card.level) for card in second.queue
+    ]
+    assert store.report("B1")["version"] == 1

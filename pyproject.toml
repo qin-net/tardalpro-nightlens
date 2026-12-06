@@ -3,9 +3,29 @@ name = "nightlens"
 version = "0.0.0"
 description = "夜瞳 NightLens 批次接入、质检、检测与简报流水线"
 requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "Pillow>=10",
+    "PyYAML>=6",
+    "uvicorn>=0.29",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "httpx>=0.27",
+]
+
+[tool.uv]
+package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py310"

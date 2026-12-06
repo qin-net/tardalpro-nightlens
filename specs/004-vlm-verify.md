@@ -1,6 +1,6 @@
 # 004 VLM 框内复核
 
-- 状态：**阻塞**（NL-07 等待 S-002；NL-06 裁剪不依赖 VLM 判别力，可先做）
+- 状态：**进行中**（NL-06 裁剪已完成；NL-07 等待 S-002）
 - 需求映射：`NL-06` / `NL-07`（裁剪 + 一票结论）
 - 依赖：002（候选）、S-002（夜间判别力）
 - 本切片不引入的新对象：无
@@ -119,5 +119,20 @@
 
 ### 7.3 未完成与已知限制
 
-- S-002 未跑，本切片整体阻塞。
+- S-002 未跑，NL-07 阻塞；裁剪、`evidence_id`、缓存键、`verify()` 封装、Ollama 路径与定级接入已完成。
+- transformers 进程内路径未接（需 S-001 演示机与本地权重），真实模型调用与 10 s 超时均未验证。
+- `--no-vlm` 已在函数层回归；CLI 尚未建立（001 任务 4 阻塞），30 条人工抽样未做（S-002）。
+
+### 7.4 分任务证据
+
+| 任务 | 命令 | 结果 |
+|---|---|---|
+| 15 裁剪 + `evidence_id` + 缓存键 | `.venv/bin/pytest -q tests/test_crop.py` | 9 passed；红：`ModuleNotFoundError: No module named 'nightlens.crop'` |
+| 15 全量门禁 | `bash scripts/check.sh` | tests 84 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 16 `verify()` + 问句 + 解析兜底 | `.venv/bin/pytest -q tests/test_verify.py` | 11 passed；红：`ModuleNotFoundError: No module named 'nightlens.verify'` |
+| 16 全量门禁 | `bash scripts/check.sh` | tests 95 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 17 后端选择 + Ollama + 定级接入 | `.venv/bin/pytest -q tests/test_vlm.py` | 14 passed；红：`ModuleNotFoundError: No module named 'nightlens.vlm'` |
+| 17 全量门禁 | `bash scripts/check.sh` | tests 109 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 18 `--no-vlm` 回归 | `.venv/bin/pytest -q tests/test_vlm_stage.py` | 6 passed；红：`ImportError: cannot import name 'run_vlm_stage'` |
+| 18 全量门禁 | `bash scripts/check.sh` | tests 115 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 

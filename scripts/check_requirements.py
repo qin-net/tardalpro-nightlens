@@ -40,8 +40,8 @@ def main() -> int:
     doc = args.doc.read_text(encoding="utf-8")
     table = args.table.read_text(encoding="utf-8")
 
-    wanted = set(re.findall(rf"^\| ({id_pattern}) \|", doc, re.M))
-    rows = re.findall(rf"^\| ({id_pattern}) \| .* \| ([^|]*?) \| ([^|]*?) \|$", table, re.M)
+    wanted = set(re.findall(rf"^\| ({id_pattern}) \|", doc, re.MULTILINE))
+    rows = re.findall(rf"^\| ({id_pattern}) \| .* \| ([^|]*?) \| ([^|]*?) \|$", table, re.MULTILINE)
     seen = {fid for fid, _, _ in rows}
 
     problems = [f"missing from mapping table: {fid}" for fid in sorted(wanted - seen)]

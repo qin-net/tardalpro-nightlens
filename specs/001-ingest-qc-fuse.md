@@ -1,6 +1,6 @@
 # 001 批次接入、质检与融合
 
-- 状态：未做
+- 状态：进行中
 - 需求映射：`NL-01` / `NL-02` / `NL-03`（覆盖到「一批图 → 质检结论 + 融合图 + 证据落盘」，不含检测）
 - 依赖：S-001（运行时）、D-002（权重离线）、D-007（演示机）、D-008（输入为配对图）
 - 本切片不引入的新对象：`candidate`、`alarm`、`level`
@@ -81,7 +81,7 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B \
 输出：
 
 ```
-<out>/manifest.json      # run 级：版本、权重哈希、耗时、状态
+<out>/manifest.json      # run 历史：runs[]（版本、权重哈希、alpha、耗时、状态）
 <out>/pairs.jsonl        # 逐组：q_pair、metrics、reasons、evidence_id
 <out>/evidence/<sha>.png # 融合图
 ```
@@ -140,4 +140,24 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B \
 ### 7.3 未完成与已知限制
 
 - 演示机未定，S-001 未跑 → 性能数字空缺。
+- 融合、CLI、10 组跑批未开始，本切片不能标「完成」。
+- 扫描已覆盖单文件 16 MB 上限、配对原因码、断点续跑与原子 manifest；融合相关仍待 S-001。
+- CLI 已有 `--scan-only` 降级路径（扫描 + 质检 + `pairs.jsonl` + manifest），但真实融合入口与 10 组跑批仍待 S-001。
+
+### 7.4 分任务证据
+
+| 任务 | 命令 | 结果 |
+|---|---|---|
+| 1 扫描与配对 | `.venv/bin/pytest -q tests/test_ingest.py` | 10 passed；红：`ModuleNotFoundError: No module named 'nightlens.ingest'` |
+| 1 全量门禁 | `bash scripts/check.sh` | tests 10 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 2 质检四函数 | `.venv/bin/pytest -q tests/test_qc.py` | 8 passed；红：`ModuleNotFoundError: No module named 'nightlens.qc'` |
+| 2 全量门禁 | `bash scripts/check.sh` | tests 18 passed，ruff 0，mypy 0 |
+| 2.3 单文件 16 MB 上限 | `.venv/bin/pytest -q tests/test_ingest.py` | 13 passed；红：`ImportError: cannot import name 'MAX_FILE_BYTES'`；边界含等号，超限整组报 `file_too_large` 且不阻塞其他配对 |
+| 2.3 全量门禁 | `bash scripts/check.sh` | tests 149 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 4 断点续跑 / 原子 manifest | `.venv/bin/pytest -q tests/test_checkpoint.py` | 11 passed；截断尾行可恢复，中间坏行报错，`os.replace` 原子落盘 |
+| 4 全量门禁 | `bash scripts/check.sh` | 见最近一次门禁：tests 149 passed，ruff 0，mypy 0 |
+| 3/5 manifest 构建（纯本地部分） | `.venv/bin/pytest -q tests/test_manifest.py` | 7 passed；红：`ModuleNotFoundError: No module named 'nightlens.manifest'`；权重 sha256/大小/缺失状态、`alpha=0.8`、缺权重自动降为 `partial`、原子写入 |
+| 3/5 全量门禁 | `bash scripts/check.sh` | tests 156 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 4 CLI + `pairs.jsonl` + 续跑 | `.venv/bin/pytest -q tests/test_batch.py` | 9 passed；红：`ModuleNotFoundError: No module named 'nightlens.batch'`；空目录退出 2、缺权重退出 3、部分成功退出 1、续跑不重复、manifest 追加不覆盖 |
+| 4 全量门禁 | `bash scripts/check.sh` | tests 165 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 
