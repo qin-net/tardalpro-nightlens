@@ -1,0 +1,130 @@
+# 002 双源检测与跨源关联
+
+- 状态：未做
+- 需求映射：`NL-04` / `NL-05`（覆盖到「候选表」，不含复核、定级）
+- 依赖：001（融合图与 `pairs.jsonl`）、D-006（双源独立性）
+- 本切片不引入的新对象：`alarm`、`level`
+
+## 1. 问题、目标、范围
+
+**问题**：单张图能检测，但「两个传感器的框是不是同一个目标」这件事没人做；不做关联，后面所有「一致性」都是空话。现有 `pipeline/detect.py` 是 YOLOv5 训练/评估用的封装，没有面向推理的批处理入口。
+
+**目标**：对每对图跑三次检测（VI / IR / 融合），输出结构化框，再把 VI 与 IR 关联成候选，融合框只做命中回填。
+
+**范围内**
+
+- `detect(image, source, thr)`：单图推理，返回 `[{box, cls, score, source}]`
+- 红外预处理固定：单通道复制为三通道，不做伪彩
+- VI ↔ IR 框关联：IoU + 类别一致 + 中心距，贪心匹配
+- 融合框回填：候选框范围内有融合检出则 `derived.fused=true`
+- 阈值从 `calibration.json` 读取，缺文件时用默认值并标 `uncalibrated`
+
+**非目标**
+
+| 不做 | 原因与去向 |
+|---|---|
+| 裁剪、VLM 复核 | 004 |
+| 定级与排序 | 003 |
+| 模型微调 | 训练不在 P0；若 LLVIP 微调，作为实验分支单独记 |
+| 追踪、跨帧关联 | 输入是静态配对图，无帧序列 |
+| 用融合路投票 | D-006：它是派生视图 |
+
+## 2. 用户场景与行为
+
+### 2.1 权限
+
+同 001：仅本机，无账号。候选表只写本地文件。
+
+### 2.2 状态
+
+- **空**：没有任何检测框 → 正常结束，候选为空，不是错误。
+- **单路失败**：VI 模型挂 → 用 IR 单源继续，候选标 `n_independent=1`，manifest 记 `source_down=vi`。
+- **全部失败**：退出码 3，错误码 `detector_unavailable`。
+- **部分成功**：某组推理超时 → 该组 `skipped[reason=timeout]`，其余继续。
+
+### 2.3 边界
+
+- 框坐标统一为原图像素坐标，浮点保留一位小数；
+- 小框（边长 < 8 px）不进入候选，避免噪声放大；
+- 关联阈值不可硬编码，必须读配置；
+- 同一候选最多保留 2 个独立源，不出现 `n_independent=3`（出现即为 bug）。
+
+## 3. 数据与接口
+
+### 3.1 候选结构
+
+```json
+{
+  "id": "C07-1",
+  "clip_id": "clip07",
+  "support": { "vi": {"box":[312,208,356,301], "score":0.71, "cls":"person"},
+               "ir": {"box":[310,206,358,303], "score":0.66, "cls":"person"} },
+  "derived": { "fused": true },
+  "n_independent": 2,
+  "thr_used": { "vi": 0.35, "ir": 0.30 },
+  "calibrated": false
+}
+```
+
+### 3.2 接口
+
+```python
+detect(image_path: Path, source: Literal["vi","ir","fused"], thr: float) -> list[Box]
+associate(vi_boxes: list[Box], ir_boxes: list[Box], fused_boxes: list[Box]) -> list[Candidate]
+```
+
+产物：`<out>/candidates.jsonl`，一行一个候选。
+
+### 3.3 外部服务
+
+| 服务 | 版本 | 备注 |
+|---|---|---|
+| YOLOX-S 或 `module/detect` 的 yolov5s | 权重 sha256 待填 | Apache-2.0（YOLOX）；若沿用仓库内的 yolov5 实现需核对许可 |
+| `calibration.json` | 001 产出 | 缺失时 `calibrated=false` |
+
+## 4. 验收标准
+
+- Given 一对图，When 跑三路检测，Then 每路返回结构化框，IR 的预处理与配置一致（单测断言通道数）。
+- Given VI 有框、IR 同位置有框、类别一致，When 关联，Then 合成一个候选，`n_independent=2`。
+- Given 只有 IR 有框，When 关联，Then 候选保留，`n_independent=1`，**不得丢弃**。
+- Given 只有融合图有框，When 关联，Then 不生成候选，只在日志里记 `derived_only`（这是派生视图，不能独立成候选）。
+- Given 三路都有框，When 关联，Then `n_independent` 仍为 2，`derived.fused=true`。
+- Given `calibration.json` 缺失，When 跑，Then 产物标 `calibrated=false`，不报错、不阻断。
+- 一致性：同一输入连跑两次，候选数与框坐标一致（检测为 eval 模式，无随机性）。
+- 性能：单对三路 ≤ 600 ms（**未验证**）。
+
+## 5. 技术决策与风险
+
+- 决策：D-006（双源独立）、D-007（只信演示机数字）。
+- 风险：**两路分数不可比**。VI 与 IR 的置信度分布不同，`thr` 不能共用；校准未做之前，任何「一致性」结论都只能算实验。
+- 风险：仓库内的 `pipeline/detect.py` 面向训练/评估，输入是融合图 + 标签，直接拿来推理要改读图接口；改不动就换 YOLOX 官方实现，工时约 1 天。
+- 未验证假设：YOLOX 在 LLVIP 红外图上的召回；由 B1 对照实验关闭。
+
+## 6. 实施计划
+
+1. `detect()` 封装 + 单测（同一张图跑两次结果一致）。
+2. 红外预处理固定并写进配置，加断言。
+3. `associate()` 贪心匹配 + 三个合成用例（双源 / 单源 / 派生only）。
+4. 接 001 的 `pairs.jsonl`，跑 10 组出 `candidates.jsonl`。
+5. 统计候选数、单源占比，作为 003 的输入。
+
+**完成定义**：第 4 节全部通过，`check.sh` 退出 0，`candidates.jsonl` 在 10 组上有可复算结果。
+
+## 7. 验收证据
+
+### 7.1 命令
+
+```
+（待填）
+```
+
+### 7.2 结果
+
+```
+（待填：候选数、双源/单源比例、耗时）
+```
+
+### 7.3 未完成与已知限制
+
+- 校准未做，阈值是默认值 → 所有等级结论在此阶段只能算实验。
+

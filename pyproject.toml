@@ -1,0 +1,16 @@
+[project]
+name = "nightlens"
+version = "0.0.0"
+description = "夜瞳 NightLens 批次接入、质检、检测与简报流水线"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true

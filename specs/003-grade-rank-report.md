@@ -1,0 +1,155 @@
+# 003 定级、排序、简报与复核回写
+
+- 状态：未做
+- 需求映射：`NL-08` / `NL-09` / `NL-10` / `NL-11` / `NL-13`（P0 收口切片）
+- 依赖：002（候选表）、D-006（`derived` 不进定级）、D-003（删除假指标）
+- 本切片不引入的新对象：无（`alarm` 在此新建）
+
+## 1. 问题、目标、范围
+
+**问题**：候选表本身不可读。值班员要的不是 41 个框，是「前 8 条先看哪条、凭什么」；而且驳回以后没有地方记账，第二天没人知道这条被谁判过。
+
+**目标**：候选表进，分级告警 + 排序队列 + 一页简报出；复核后重算并生成新版简报，旧版可查。
+
+**范围内**
+
+- 规则定级 R0–R7，输出 `level` + `reasons[]`（每条带 `evidence_id`）
+- 排序与复核预算（默认 20 条，高风险可超）
+- 模板简报：批次概览、分级计数、告警卡、输入异常
+- 复核回写：追加 `reviews`，重算该条，生成 `report_version`
+- 降级：无 VLM / 无融合 两种模式下规则自动跳过对应分支
+
+**非目标**
+
+| 不做 | 原因与去向 |
+|---|---|
+| 0–1 风险分 | 无法被反驳的数字就是不可信，见 5 节 |
+| 大模型写简报 | P1 才润色，P0 纯模板 |
+| PDF/Word 导出 | NL-14 之后 |
+| 追问 | NL-16 |
+| 自动报警、推送 | 产品边界，`需求文档.md` 第 3 节 |
+
+## 2. 用户场景与行为
+
+### 2.1 权限
+
+本切片首次出现「人」的操作，但仍无账号体系，用复核人名称字符串记录。
+
+| 操作 | 只读（默认） | 复核人 | 维护者 |
+|---|---|---|---|
+| 查看简报/告警 | 允许 | 允许 | 允许 |
+| 确认/驳回/备注 | 拒绝 | 允许 | 允许 |
+| 改规则表、改预算 | 拒绝 | 拒绝 | 允许 |
+| 删除批次 | 拒绝 | 拒绝 | 允许 |
+
+### 2.2 状态
+
+- **空**：候选为空 → 简报显示「本批无可疑目标」，附阴性证据条数。
+- **加载**：`grading → ranking → rendering`，前端显示阶段名，不显示百分比。
+- **失败**：模板渲染失败 → 降级只出 `report.json`，状态 `degraded`，仍算交付。
+- **成功**：`report.json` + `report.md` 同时存在。
+- **复核后**：生成 `report_v2.json`，`v1` 保留，简报页可切换。
+
+### 2.3 边界
+
+- 预算 20 是默认值，来自 `RunConfig.review_budget`；
+- 高风险必须全进队，超预算时输出「今晚超预算，建议优先 7/18/25」；
+- 等级相同按「单源红外 > 双源 > 框面积 > 时间」排序；
+- `q_pair=degraded` 的候选一律封顶「待确认」，不允许出现「高」；
+- 同一告警被复核两次，以最后一次为准，历史两条都留。
+
+## 3. 数据与接口
+
+### 3.1 规则表（实现即契约）
+
+| # | 条件 | 等级 |
+|---|---|---|
+| R0 | `q_pair=reject` | 不生成告警 |
+| R1 | `q_pair=degraded` | 结果上限 = 待确认 |
+| R2 | `vi ∧ ir ∧ vlm=confirm` | 高 |
+| R3 | `vi ∧ ir ∧ vlm∈{unknown,未复核}` | 中 |
+| R4 | 单源 ∧ `vlm=confirm` | 高 |
+| R5 | 单源 ∧ `derived.fused` ∧ `vlm∈{unknown,未复核}` | 中 |
+| R6 | 单源 ∧ `¬derived.fused` ∧ `vlm∈{unknown,未复核}` | 待确认 |
+| R7 | `vlm=deny` | R2–R6 结果降一级，最低「正常」 |
+
+**求值顺序（实现契约）**
+
+1. R0 先过门：`q_pair=reject` 直接不生成告警。
+2. R1 不参与匹配，只作为全局上限：`q_pair=degraded` 时最终等级最高「待确认」。
+3. R2–R6 从上往下取第一条命中，得到基础等级。
+4. R7 最后应用：`vlm=deny` 时在基础等级上降一级，最低「正常」；若同时被 R1 封顶，取两者中更低者。
+5. `derived` 只允许影响 R5；任何情况下不得抬升 R2–R4 / R6。
+
+### 3.2 实体
+
+| 对象 | 字段 |
+|---|---|
+| `alarm` | `id`、`level`(high/mid/pending/normal)、`candidate_ids[]`、`evidence_ids[]`、`reason_codes[]`、`rank` |
+| `review` | `id`、`alarm_id`、`verdict`(confirm/reject/note)、`note`、`reviewer`、`created_at` |
+| `report` | `version`、`batch_id`、`counts{}`、`queue[]`、`anomalies[]`、`manifest_ref` |
+
+### 3.3 接口
+
+```
+POST /api/v1/batches/{id}/grade      -> {counts, queue}
+GET  /api/v1/batches/{id}/report     -> report.json
+POST /api/v1/alarms/{id}/review      -> {report_version, level_after}
+GET  /api/v1/batches/{id}/evidence/{evidence_id}  -> 图片（白名单目录内）
+```
+
+错误码：`candidate_not_found` 404、`invalid_verdict` 422、`report_render_failed` 500（同时返回 JSON 降级体）。
+
+### 3.4 外部服务
+
+无。纯本地计算与模板渲染。`derived` 断言在 `grade()` 入口执行：传入 `derived.fused=true` 且 `n_independent=0` 的候选直接抛 `DerivedCandidateError`。
+
+## 4. 验收标准
+
+- Given 一个双源候选 + VLM 确认，When 定级，Then `high`，`reasons` 含三条证据引用。
+- Given 一个单源（仅红外）候选 + VLM 确认，When 定级，Then `high`（R4）。
+- Given 一个单源候选 + 派生命中 + 未复核，When 定级，Then `mid`（R5）。
+- Given 一个单源候选 + 无派生命中 + 未复核，When 定级，Then `pending`（R6）。
+- Given `q_pair=degraded` 且双源命中 + 确认，When 定级，Then 结果被压到 `pending`，理由含 `quality_degraded`。
+- Given VLM 明确否认，When 定级，Then 在原等级上降一级，且 `reasons` 保留否认证据。
+- Given 25 条高风险、预算 20，When 排序，Then 全部 25 条入队，并输出超预算提示与优先建议。
+- Given 一条 `pending` 被驳回，When 回写，Then 生成 `report_v2`，`v1` 仍可读，原结论字段不被覆盖。
+- 异常：`verdict` 不在枚举内 → 422 `invalid_verdict`，不写库。
+- 一致性：同一候选表跑两次定级，`level` 与 `rank` 完全一致（规则无随机性）。
+
+## 5. 技术决策与风险
+
+- 决策：D-006（`derived` 不参与定级，R5 是唯一例外且只升到「中」）。
+- 决策：不给 0–1 风险分。理由：分数无法被反驳，值班员只能说「我不信」；等级 + 理由才能被逐条质疑。
+- 风险：规则表是经验值，没有数据支撑。P0 先用，W4 校准后用混淆矩阵复核，改表必须同步改本文档。
+- 风险：`reasons[]` 的措辞质量直接决定简报可读性；P0 用固定句式，不做自由生成。
+- 未验证假设：20 条预算是否合适；由 5 人试用测「完成复核耗时」关闭。
+
+## 6. 实施计划
+
+1. `grade()` + 断言 + 8 条规则单测（每条一个构造用例）。
+2. `rank()` + 预算与超预算提示。
+3. 模板 `report.md` / `report.json` + 渲染失败降级。
+4. `reviews` 追加写 + 重算 + 版本号。
+5. 端到端：10 组图 → 简报，人工走一遍复核。
+
+**完成定义**：第 4 节全部通过；用 10 组真实样本产出一份简报，`check.sh` 退出 0。
+
+## 7. 验收证据
+
+### 7.1 命令
+
+```
+（待填）
+```
+
+### 7.2 结果
+
+```
+（待填：分级计数、入队条数、复核后版本变化）
+```
+
+### 7.3 未完成与已知限制
+
+- 校准未做，等级分布不能作为效果结论。
+
