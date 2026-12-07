@@ -37,6 +37,7 @@ class Manifest:
     batch_id: str
     weights: tuple[WeightRecord, ...]
     alpha: float = ALPHA
+    fusion: str = "unspecified"
     status: str = "done"
     nondeterministic: bool = False
     tool_ver: str = ""
@@ -52,6 +53,7 @@ class Manifest:
             "batch_id": self.batch_id,
             "tool_ver": self.tool_ver,
             "alpha": self.alpha,
+            "fusion": self.fusion,
             "status": self.status,
             "nondeterministic": self.nondeterministic,
             "created_at": self.created_at,
@@ -99,6 +101,7 @@ def build_manifest(
     batch_id: str,
     weights: Sequence[WeightRecord],
     alpha: float = ALPHA,
+    fusion: str = "unspecified",
     status: str = "done",
     nondeterministic: bool = False,
     tool_ver: str = "",
@@ -112,6 +115,8 @@ def build_manifest(
         raise ValueError(f"unknown status: {status}")
     if not 0.0 <= alpha <= 1.0:
         raise ValueError(f"alpha must be within [0, 1], got {alpha}")
+    if not fusion:
+        raise ValueError("fusion method must not be empty")
 
     records = tuple(weights)
     if status == "done" and any(record.status != "present" for record in records):
@@ -122,6 +127,7 @@ def build_manifest(
         batch_id=batch_id,
         weights=records,
         alpha=alpha,
+        fusion=fusion,
         status=status,
         nondeterministic=nondeterministic,
         tool_ver=tool_ver,

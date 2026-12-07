@@ -191,3 +191,46 @@ def test_cli_scan_only_exit_code(tmp_path: Path, capsys) -> None:
     captured = capsys.readouterr()
     assert code == 1
     assert "partial" in captured.err
+
+
+def test_classical_backend_is_default_without_weights(tmp_path: Path) -> None:
+    _pair(tmp_path / "in", "camA_20261121T234000")
+
+    outcome = run_batch(tmp_path / "in", tmp_path / "out", run_id="run-classical")
+
+    assert outcome.exit_code == 0
+    assert outcome.status == "done"
+    records = _records(tmp_path / "out" / "pairs.jsonl")
+    assert records[0]["fused"] is True
+    assert records[0]["fusion"] == "classical-laplacian"
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    run = manifest["runs"][0]
+    assert run["fusion"] == "classical-laplacian"
+    assert run["weights"] == []
+
+
+def test_tardal_backend_without_runtime_exits_3(tmp_path: Path) -> None:
+    _pair(tmp_path / "in", "camA_20261121T234000")
+    weights = _weights(tmp_path / "weights")
+
+    outcome = run_batch(
+        tmp_path / "in",
+        tmp_path / "out",
+        weights_dir=weights,
+        backend="tardal",
+    )
+
+    assert outcome.exit_code == 3
+    assert "model_unavailable" in outcome.message
+    assert "TarDAL" in outcome.message
+    assert not (tmp_path / "out" / "manifest.json").exists()
+
+
+def test_cli_default_backend_runs_classical_fusion(tmp_path: Path) -> None:
+    _pair(tmp_path / "in", "camA_20261121T234000")
+
+    code = main(["--input", str(tmp_path / "in"), "--out", str(tmp_path / "out")])
+
+    assert code == 0
+    records = _records(tmp_path / "out" / "pairs.jsonl")
+    assert records[0]["fused"] is True

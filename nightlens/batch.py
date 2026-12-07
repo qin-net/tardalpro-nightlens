@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 
 from nightlens.checkpoint import ResumeLog
+from nightlens.fuse import FusionUnavailable, make_backend
 from nightlens.ingest import Pair, ScanResult, scan_pairs
 from nightlens.manifest import (
     ALPHA,
@@ -103,6 +104,7 @@ def _pair_record(pair: Pair, *, thresholds: QcThresholds | None) -> dict[str, An
         "reasons": list(quality.reasons),
         "fused": False,
         "evidence_id": None,
+        "fusion": None,
     }
 
 
@@ -112,6 +114,7 @@ def run_batch(
     *,
     weights_dir: Path | None = None,
     fuse: FuseFn | None = None,
+    backend: str = "classical",
     thresholds: QcThresholds | None = None,
     scan_only: bool = False,
     resume: bool = True,
@@ -127,13 +130,46 @@ def run_batch(
     weights: tuple[WeightRecord, ...] = ()
     if weights_dir is not None:
         weights = collect_weights(weights_dir)
+    fusion_name = "none"
     if not scan_only:
-        missing = [record.name for record in weights if record.status != "present"]
-        if fuse is None or not weights or missing:
-            detail = ", ".join(missing) if missing else "fuse() 未就位"
-            return BatchOutcome(
-                3, "model_unavailable", f"model_unavailable: {detail}"
-            )
+        if fuse is not None:
+            # 兼容显式注入的融合函数：沿用「必须有权重」的旧契约。
+            missing = [
+                record.name for record in weights if record.status != "present"
+            ]
+            if not weights or missing:
+                detail = ", ".join(missing) if missing else "fuse() 未就位"
+                return BatchOutcome(
+                    3, "model_unavailable", f"model_unavailable: {detail}"
+                )
+            fusion_name = "injected"
+        else:
+            try:
+                selected = make_backend(backend, weights_dir=weights_dir)
+            except FusionUnavailable as exc:
+                return BatchOutcome(
+                    3, "model_unavailable", f"model_unavailable: {exc}"
+                )
+            if not selected.available:
+                reason = getattr(
+                    selected,
+                    "unavailable_reason",
+                    f"{selected.name} backend not available",
+                )
+                return BatchOutcome(
+                    3, "model_unavailable", f"model_unavailable: {reason}"
+                )
+            if selected.name == "tardal":
+                missing = [
+                    record.name for record in weights if record.status != "present"
+                ]
+                if not weights or missing:
+                    detail = ", ".join(missing) if missing else "weights 未就位"
+                    return BatchOutcome(
+                        3, "model_unavailable", f"model_unavailable: {detail}"
+                    )
+            fuse = selected.fuse
+            fusion_name = selected.name
 
     pairs_path = out_dir / "pairs.jsonl"
     if not resume:
@@ -160,6 +196,7 @@ def run_batch(
                     fuse(pair.ir_path, pair.vi_path), out_dir / "evidence"
                 )
                 record["fused"] = True
+                record["fusion"] = fusion_name
             except Exception as exc:  # noqa: BLE001 — 单组融合失败不中断整批
                 record["fusion_error"] = type(exc).__name__
                 fusion_failed = True
@@ -181,6 +218,7 @@ def run_batch(
         batch_id=input_dir.name,
         weights=weights,
         alpha=alpha,
+        fusion=fusion_name,
         status=status,
         tool_ver=tool_ver,
         duration_s=round(time.perf_counter() - started, 4),
@@ -207,6 +245,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--weights", type=Path, default=None)
+    parser.add_argument(
+        "--backend",
+        choices=("classical", "tardal"),
+        default="classical",
+        help="融合后端；tardal 为正式算法入口，尚未接入运行时",
+    )
     parser.add_argument("--scan-only", action="store_true")
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--alpha", type=float, default=ALPHA)
@@ -217,6 +261,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.input,
         args.out,
         weights_dir=args.weights,
+        backend=args.backend,
         scan_only=args.scan_only,
         resume=not args.no_resume,
         alpha=args.alpha,

@@ -73,8 +73,22 @@ def test_build_manifest_carries_alpha_version_and_weights(tmp_path: Path) -> Non
     assert payload["alpha"] == ALPHA == 0.8
     assert payload["status"] == "done"
     assert payload["nondeterministic"] is False
+    assert payload["fusion"] == "unspecified"
     assert [item["name"] for item in payload["weights"]] == list(DEFAULT_WEIGHTS)
     assert payload["weights"][0]["sha256"] == hashlib.sha256(b"tardal").hexdigest()
+
+
+def test_build_manifest_records_fusion_backend(tmp_path: Path) -> None:
+    weights = collect_weights(tmp_path)
+
+    manifest = build_manifest(
+        run_id="run-002",
+        batch_id="B",
+        weights=weights,
+        fusion="classical-laplacian",
+    )
+
+    assert manifest.to_dict()["fusion"] == "classical-laplacian"
 
 
 def test_missing_weight_downgrades_done_to_partial(tmp_path: Path) -> None:

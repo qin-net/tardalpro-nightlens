@@ -6,7 +6,7 @@
 |---|---|---|---|
 | NL-01 | 001-ingest-qc-fuse | 进行中 | 扫描/配对/16 MB 13 passed（`tests/test_ingest.py`）；manifest 7 passed；CLI/续跑/退出码 9 passed（`tests/test_batch.py`）；10 组真实跑批待 S-001 |
 | NL-02 | 001-ingest-qc-fuse | 完成 | 质检四函数单测 8 passed（`tests/test_qc.py`）；过暗/模糊/错位/尺寸不符各有用例 |
-| NL-03 | 001-ingest-qc-fuse | 未做 | — |
+| NL-03 | 001-ingest-qc-fuse | 进行中 | 经典 Laplacian 后端 7 passed（`tests/test_fuse.py`）；batch/manifest 接入 20 passed（`tests/test_batch.py`、`tests/test_manifest.py`）；`fusion` 字段落盘、`--backend tardal` 显式退出 3；TarDAL 与 10 组真实批次待 S-001 |
 | NL-04 | 002-detect-associate | 进行中 | IR 预处理固定 + 单测 7 passed（`tests/test_preprocess.py`）；`detect()` 待权重 |
 | NL-05 | 002-detect-associate | 完成 | `associate()` 单测 9 passed（`tests/test_associate.py`）；单源保留、派生不投票 |
 | NL-06 | 004-vlm-verify | 完成 | 裁剪 + `evidence_id` + 缓存键单测 9 passed（`tests/test_crop.py`）；贴边截取、内容寻址、`save_crop` 落盘 |

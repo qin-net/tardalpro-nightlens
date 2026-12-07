@@ -7,10 +7,10 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 无（006 已完成；005 只剩人工验收） |
-| 下一个 | 无未阻塞功能队列项；等 S-001 / S-002 与 005 人工清单（7.4） |
-| 状态 | 自动化部分全绿，暂停等待外部输入 |
-| 阻塞 | 001 任务 3–5、002 任务 6/9、003 任务 14、004 任务 17 的 transformers 路径仍依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
+| 当前切片 | 001-ingest-qc-fuse（经典融合已通，TarDAL 与 10 组真实跑批待 S-001） |
+| 下一个 | #5 LLVIP 10 组真实跑批（需样本/演示机）；TarDAL 正式后端仍需 S-001 |
+| 状态 | classical 融合与 full 模式已绿；外部实验阻塞 |
+| 阻塞 | 001 #5、002 任务 6/9、003 任务 14、004 任务 17 依赖 S-001/演示机；004 任务 18 依赖 S-002；005 人工清单需演示机 |
 
 ## 队列
 
@@ -18,9 +18,9 @@
 |---|---|---|---|
 | 1 | 001 | 扫描与配对 + 原因码 + 单测 | 无 |
 | 2 | 001 | 质检四函数 + 合成图单测 | 1 |
-| 3 | 001 | `fuse()` 封装：本地权重、sha256、alpha 入 manifest | S-001 至少能出图 |
+| 3 | 001 | `fuse()`：默认 classical Laplacian；TarDAL 正式入口（部分完成） | 无（TarDAL 需 S-001） |
 | 4 | 001 | CLI + `pairs.jsonl` + 断点续跑 | 2、3 |
-| 5 | 001 | LLVIP 10 组跑通 + 第一份 manifest | 4 |
+| 5 | 001 | LLVIP 10 组跑通 + 第一份 manifest | 4、样本/演示机 |
 | 6 | 002 | `detect()` 封装 + 一致性单测 | 001 可用 |
 | 7 | 002 | 红外预处理固定 + 断言 | 6 |
 | 8 | 002 | `associate()` + 三个合成用例 | 6 |
@@ -90,8 +90,9 @@
 - 006 / 任务 29：任务 API 接前端 2 s 轮询（`web/app.js`，页面隐藏暂停；node 10 passed）。
 - 006 收尾：API 入口创建 `JobStore` 并 `Worker.start()`，生产服务崩溃遗留 running job 先回 queued；门禁 242 passed。
 - 005 补充：`/job/{id}` 任务详情页，展示逐条 item 状态/尝试/证据/错误，运行中 2 s 轮询、终态停止（node 11 passed，门禁 242 passed）。
+- 001 / 任务 3（经典部分）：`FusionBackend` + `classical-laplacian` 默认后端，无权重/GPU/网络；TarDAL 入口 `available=False`，`--backend tardal` 显式退出 3；`fusion` 写逐组与 manifest（fuse 7 + batch 12 + manifest 8 passed，门禁 253 + `fusion-offline`；合成 10 组 full 模式 `done`，10/10 fused）。
 
 ## 上次更新
 
-2026-12-07：补上任务详情页 `/job/{id}`，任务列表可下钻到逐条 item 的失败原因；`node --test` 11 passed，Python 门禁 242 passed，`model-load` 因 S-001 跳过。功能队列仍为空；后续仅剩 S-001/S-002 实验与 005 人工清单（7.4）等外部输入。
+2026-12-07：按用户决定先走经典融合并保留正式算法入口。新增 `nightlens/fuse.py`、D-012；batch 默认 classical、TarDAL 显式不可用；门禁 253 passed + `fusion-offline` sha256 `8460635bbdd41cfe`，`model-load` 仍因 TarDAL/S-001 跳过。下一步卡在 10 组真实样本与演示机。
 

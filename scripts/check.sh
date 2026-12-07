@@ -34,6 +34,7 @@ skip() {
 
 step "secrets"      "$PYTHON" scripts/check_secrets.py
 step "requirements" "$PYTHON" scripts/check_requirements.py
+step "fusion-offline" "$PYTHON" scripts/check_fusion_offline.py
 
 if [ -d tests ]; then
   if [ -x "$PYTEST" ] || command -v "$PYTEST" >/dev/null 2>&1; then
@@ -64,9 +65,9 @@ else
   skip "web" "node 未安装"
 fi
 
-# 阶段 0 要求「断网下能加载一次融合模型」。fuse() 与 weights/v1 在切片 001
-# 第 3 步落地；在那之前把缺口显式列出，不让门禁看起来已覆盖它。
-skip "model-load" "切片 001 第 3 步未完成：fuse() 与 weights/v1 未就位"
+# 阶段 0 要求「断网下能加载一次融合模型」。classical 后端已由 fusion-offline
+# 覆盖；TarDAL 正式后端仍等 S-001 的运行时与权重，显式跳过而不是假装覆盖。
+skip "model-load" "TarDAL 正式后端未接入（S-001）；classical 已由 fusion-offline 覆盖"
 
 echo
 if [ ${#skipped[@]} -gt 0 ]; then

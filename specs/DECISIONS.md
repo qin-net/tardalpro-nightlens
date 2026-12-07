@@ -90,3 +90,11 @@
 - **背景**：`NL-14` 需要四个页面（列表、简报、详情、复核记录）。可选方案是 Vite + React，或 `web/` 下静态文件由 FastAPI `StaticFiles` 同源挂载。演示现场断网、只有一台演示机，团队 4 人里只有 C 有前端经验且同时背 Android。
 - **决定**：静态页 + 原生 JS，零 npm 依赖，零构建。展示逻辑抽成 `web/logic.js` 纯函数，用 Node 内置 `node --test` 覆盖；`check.sh` 在没有 node 时 skip 并打印原因。前端只允许调用 `005` 第 3.1 节列出的 7 个接口，禁止直接读 SQLite 或文件。拒绝 React/Vite——多一条 `npm install` 就多一个断网失败点，也把「跑起来」额外绑定到 Node 版本上。
 - **后果**：没有组件复用，页面切换靠 `pathname` 手写；状态管理靠模块级变量，单页应用常见的复杂度被换成了更少的活动部件。若 P1 需要复杂交互（如批量标注），再评估引入框架并重写本决策。
+
+---
+
+## D-012 融合后端可插拔：先经典 Laplacian，TarDAL 保留正式入口
+
+- **背景**：S-001 依赖演示机、torch/CUDA 与 TarDAL 权重，当前无法关闭；001 任务 3–5 与真实跑批因此停住。S-001 第 5 节已允许改走经典融合，但必须写清口径。
+- **决定**：新增 `nightlens/fuse.py` 的 `FusionBackend` 协议。默认 `classical-laplacian`：OpenCV Laplacian 金字塔，顶层按 `alpha=0.8` 偏向可见光，细节层逐像素取绝对值更大的系数；不联网、不依赖权重或 GPU。`--backend tardal` 是正式算法入口，当前显式返回 `model_unavailable`，**不做静默回退**。`pairs.jsonl` 与 manifest 的 `fusion` 字段记录实际方法。拒绝「用经典结果冒充 TarDAL」。
+- **后果**：材料必须写「融合为经典 Laplacian 方法，重点在可信复核」；TarDAL 接入时只实现 `TarDALFusion`，batch/API/manifest 选择逻辑不变。S-001 仍负责补齐 TarDAL 的耗时、显存与一致性证据。

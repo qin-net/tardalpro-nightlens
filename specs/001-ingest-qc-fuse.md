@@ -2,7 +2,7 @@
 
 - 状态：进行中
 - 需求映射：`NL-01` / `NL-02` / `NL-03`（覆盖到「一批图 → 质检结论 + 融合图 + 证据落盘」，不含检测）
-- 依赖：S-001（运行时）、D-002（权重离线）、D-007（演示机）、D-008（输入为配对图）
+- 依赖：S-001（TarDAL 运行时）、D-002（权重离线）、D-007（演示机）、D-008（输入为配对图）、D-012（经典融合默认、TarDAL 留入口）
 - 本切片不引入的新对象：`candidate`、`alarm`、`level`
 
 ## 1. 问题、目标、范围
@@ -15,7 +15,7 @@
 
 - 目录扫描 + 按文件名规则配对（`<camera>_<timestamp>_ir.*` / `_vi.*`）
 - 质检四项：尺寸一致、亮度均值、Laplacian 方差、相位相关配准峰值
-- 融合：封装现成 `pipeline.fuse.Fuse` + 显著性二次混合，记录 `alpha` 与权重哈希
+- 融合：默认经典 Laplacian 金字塔（`--backend classical`），TarDAL 保留为正式后端入口（`--backend tardal`）；记录实际方法与 `alpha`
 - 证据：融合图、质检 JSON、manifest 按内容哈希落盘
 - CLI：`python -m nightlens.batch --input <dir> --out <dir>`
 
@@ -45,7 +45,7 @@ P0 只在演示机本机运行，没有账号体系。HTTP 服务（003 起）�
 
 - **空**：目录下没有任何配对 → 退出码 2，输出「未找到可配对文件」，不生成 manifest。
 - **加载**：`model_loading → ready`，CLI 每 10 组打一行进度。
-- **失败**：模型未加载 → 退出码 3，错误码 `model_unavailable`，不逐组重试。
+- **失败**：`--backend tardal` 的运行时未接入或缺权重 → 退出码 3，错误码 `model_unavailable`，不逐组重试；classical 后端不需要权重。
 - **部分成功**：有用例失败 → 退出码 1，`partial` 状态，manifest 里逐组写明原因。
 - **成功**：退出码 0，manifest 里 `status=done`。
 
@@ -73,16 +73,17 @@ P0 只在演示机本机运行，没有账号体系。HTTP 服务（003 起）�
 P0 只有 CLI，无 HTTP：
 
 ```
-python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B \
-  --weights weights/v1
-# 默认禁止下载；仅在显式加 --allow-download 时启用（D-002）
+python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
+# 默认 --backend classical，不需要权重，断网可跑
+# 正式算法入口：--backend tardal --weights weights/v1（当前未接入，退出 3）
+# 默认不发起任何网络请求；TarDAL 权重必须本地预置（D-002）
 ```
 
 输出：
 
 ```
-<out>/manifest.json      # run 历史：runs[]（版本、权重哈希、alpha、耗时、状态）
-<out>/pairs.jsonl        # 逐组：q_pair、metrics、reasons、evidence_id
+<out>/manifest.json      # run 历史：runs[]（fusion、版本、权重哈希、alpha、耗时、状态）
+<out>/pairs.jsonl        # 逐组：q_pair、metrics、reasons、fusion、evidence_id
 <out>/evidence/<sha>.png # 融合图
 ```
 
@@ -90,13 +91,16 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B \
 
 | 服务 | 版本 | 配置 |
 |---|---|---|
-| TarDAL fuse | 权重 `tardal-dt.pth`，sha256 待 S-001 填 | 本地路径，禁止运行时下载 |
-| Saliency | `mask-u2.pth` | 同上 |
-| 二次混合 | `alpha=0.8`（现状硬编码） | 写入 manifest，改值必须改决策记录 |
+| Classical fuse（默认） | OpenCV Laplacian 金字塔，最多 4 层 | 无权重、无网络；顶层 `alpha=0.8` |
+| TarDAL fuse（正式入口） | 权重 `tardal-dt.pth`，sha256 待 S-001 填 | 本地路径，禁止运行时下载；当前 `available=False` |
+| Saliency | `mask-u2.pth` | 同上，仅 TarDAL 路径使用 |
+| 二次混合 | `alpha=0.8`（经典融合顶层权重） | 写入 manifest，改值必须改决策记录 |
 
 ## 4. 验收标准
 
 - Given 10 组合法配对图，When 跑一次 CLI，Then 生成 10 张融合图 + `pairs.jsonl` 10 行 + `manifest.json`，退出码 0。
+- Given 没有权重目录、未加 `--backend`，When 跑完整模式，Then 使用 `classical-laplacian` 融合，`fusion` 字段写入逐组记录与 manifest，退出码 0。
+- Given `--backend tardal` 且运行时未接入，When 跑批，Then 退出码 3、`model_unavailable`，不生成半批产物，不静默回退经典。
 - Given 某一组缺 `_vi`，When 跑批，Then 该组进 `rejected[reason=missing_vi]`，其余组正常完成，退出码 1、状态 `partial`。
 - Given 两路尺寸不一致，When 质检，Then `q_pair=reject`，不进入融合，理由写进 `pairs.jsonl`。
 - Given 非图片文件改名成 `.png`，When 质检，Then 报 `decode_failed`，不抛 500。
@@ -106,8 +110,9 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B \
 
 ## 5. 技术决策与风险
 
-- 决策：D-001（GPL）、D-002（权重离线）、D-007（演示机）、D-008（配对图入口）。
-- 风险：**GPL-3.0** 影响分发，材料必须写明；`alpha=0.8` 是经验值，没有消融，材料里不能当创新点讲。
+- 决策：D-001（GPL）、D-002（权重离线）、D-007（演示机）、D-008（配对图入口）、D-012（经典融合默认、TarDAL 入口）。
+- 风险：**GPL-3.0** 只作用于 TarDAL 路径；classical 路径无 GPL 依赖，但材料不得再宣称使用了 TarDAL。
+- 风险：`alpha=0.8` 在经典融合里是顶层可见光权重，没有消融，材料里不能当创新点讲。
 - 风险：现有 `app.py` 在尺寸不一致时静默 resize，会掩盖错位。本切片改为拒绝——这会改变现有前端行为，需在 003 说明。
 - 未验证假设：演示机单对耗时、显存峰值、5 次运行的一致性；均由 S-001 关闭。
 
@@ -115,7 +120,7 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B \
 
 1. 目录扫描 + 配对 + 原因码（含单测：缺一路、重名、大小写扩展名）。
 2. 质检四函数 + 单测（用合成图构造过暗、模糊、错位各一例）。
-3. `fuse()` 封装：本地权重、sha256 校验、`alpha` 与版本写 manifest。
+3. `fuse()` 封装：`FusionBackend` 协议 + 经典 Laplacian 默认；TarDAL 保留入口；`fusion`/`alpha` 写 manifest。
 4. CLI + `pairs.jsonl` + 断点续跑。
 5. LLVIP 10 组跑通，产出第一份 manifest。
 
@@ -139,10 +144,11 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B \
 
 ### 7.3 未完成与已知限制
 
-- 演示机未定，S-001 未跑 → 性能数字空缺。
-- 融合、CLI、10 组跑批未开始，本切片不能标「完成」。
-- 扫描已覆盖单文件 16 MB 上限、配对原因码、断点续跑与原子 manifest；融合相关仍待 S-001。
-- CLI 已有 `--scan-only` 降级路径（扫描 + 质检 + `pairs.jsonl` + manifest），但真实融合入口与 10 组跑批仍待 S-001。
+- 演示机未定，S-001 未跑 → TarDAL 路径与性能数字空缺。
+- 经典 Laplacian 融合已实现并覆盖单测；TarDAL 正式后端只有入口，`available=False`，`--backend tardal` 退出 3。
+- 10 组真实 LLVIP 跑批仍缺数据/演示机；当前用合成配对验证 full 模式、证据落盘与 manifest。
+- 扫描已覆盖单文件 16 MB 上限、配对原因码、断点续跑与原子 manifest。
+- 经典融合确定性由 `tests/test_fuse.py` 与 `scripts/check_fusion_offline.py` 覆盖；跨机器一致性仍未验证。
 
 ### 7.4 分任务证据
 
@@ -160,4 +166,8 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B \
 | 3/5 全量门禁 | `bash scripts/check.sh` | tests 156 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 | 4 CLI + `pairs.jsonl` + 续跑 | `.venv/bin/pytest -q tests/test_batch.py` | 9 passed；红：`ModuleNotFoundError: No module named 'nightlens.batch'`；空目录退出 2、缺权重退出 3、部分成功退出 1、续跑不重复、manifest 追加不覆盖 |
 | 4 全量门禁 | `bash scripts/check.sh` | tests 165 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 3 经典融合后端 | `.venv/bin/pytest -q tests/test_fuse.py` | 7 passed；红：`ModuleNotFoundError: No module named 'nightlens.fuse'`；确定性、shape/dtype、IR 热区保留、尺寸缩放、坏图、alpha 校验、TarDAL 入口显式不可用 |
+| 3 batch/manifest 接入 | `.venv/bin/pytest -q tests/test_batch.py tests/test_manifest.py` | 12 + 8 passed；默认 classical 无需权重、`fusion` 写逐组与 manifest、`--backend tardal` 退出 3 |
+| 3 全量门禁 | `bash scripts/check.sh` | tests 253 passed + `fusion-offline` 输出 `sha256:8460635bbdd41cfe`，ruff 0，mypy 0 |
+| 3/4 合成 10 组 full 模式 | `python -m nightlens.batch --input <tmp>/in --out <tmp>/out` | `done`；10/10 fused，10 张 evidence，逐组与 manifest 的 `fusion=classical-laplacian`，`weights=[]`；质检 `ok=1/degraded=9`（随机图），LLVIP 真实 10 组仍待 S-001 |
 
