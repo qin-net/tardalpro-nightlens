@@ -36,7 +36,7 @@
 |---|---|
 | 开始（任务单 HEAD） | `c5c9d9b` docs: 增加 Windows 机器一次性接入验证任务单 |
 | 代码提交 | `c980131` test: 修复 Windows 兼容问题并新增 check.ps1 一键门禁 |
-| 文档提交 | 本报告 + S-001 随后续 commit 提交（见第 10 节） |
+| 文档提交 | `abcbfe0` docs: 记录 Windows 原生接入验证结果与性能 |
 
 ## 3. 离线权重
 
@@ -207,8 +207,13 @@ CUDA 与峰值显存：**未测**（torch CPU 版，`cuda.is_available()=False`�
 ## 10. 推送结果
 
 - 推送目标：`origin/main`。
-- 提交：`c980131`（代码）；本报告与 S-001 随 docs commit 提交。
-- 推送结果与最终 commit hash：见下方 git log（提交后补记）。
+- 本地提交：`c980131`（代码）+ `abcbfe0`（文档），均已生成、未丢失。
+- 推送结果：**未推送成功（网络阻塞）**。`git push origin main` 报
+  `schannel: server closed abruptly (missing close_notify)`。
+- 原因：本机直连 github.com 不通，Clash 代理（`127.0.0.1:7890`）的 `🔰 选择节点`
+  与 `GLOBAL` 当前均切在 `DIRECT`，无可用出口节点，故 `https://github.com` 不可达。
+- 后续：在 Clash 切换到可用节点（如 `🇭🇰 香港A11 | IEPL`）后，运行
+  `git push origin main` 即可推送；两个本地 commit 已保留。
 
 ---
 
