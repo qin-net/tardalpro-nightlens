@@ -207,13 +207,10 @@ CUDA 与峰值显存：**未测**（torch CPU 版，`cuda.is_available()=False`�
 ## 10. 推送结果
 
 - 推送目标：`origin/main`。
-- 本地提交：`c980131`（代码）+ `abcbfe0`（文档），均已生成、未丢失。
-- 推送结果：**未推送成功（网络阻塞）**。`git push origin main` 报
-  `schannel: server closed abruptly (missing close_notify)`。
-- 原因：本机直连 github.com 不通，Clash 代理（`127.0.0.1:7890`）的 `🔰 选择节点`
-  与 `GLOBAL` 当前均切在 `DIRECT`，无可用出口节点，故 `https://github.com` 不可达。
-- 后续：在 Clash 切换到可用节点（如 `🇭🇰 香港A11 | IEPL`）后，运行
-  `git push origin main` 即可推送；两个本地 commit 已保留。
+- 推送结果：**推送成功**。`git push origin main` → `c5c9d9b..5b37c7e  main -> main`。
+- 提交：`c980131`（代码）+ `abcbfe0`（文档）+ `5b37c7e`（本报告的推送结果补记）。
+- 备注：首次推送因 Clash 代理节点切在 `DIRECT`、直连 github 被墙而失败；切换
+  Clash 到可用节点后重试成功。
 
 ---
 
