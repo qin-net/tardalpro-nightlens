@@ -23,12 +23,13 @@
 | Python | 3.12.13（uv 安装，`.venv\Scripts\python.exe`） |
 | Node.js | 22.13.1 |
 | Chrome | 默认路径（headless 截图可用） |
-| torch / torchvision | 2.15.0+cpu / 0.29.2+cpu（`cuda.is_available()=False`） |
+| torch / torchvision | 2.14.1+cu130 / 0.29.1+cu130（CUDA 13.0，`cuda.is_available()=True`） |
 | OpenCV | opencv-python-headless 5.1.0.95 |
 | numpy | 2.5.5 |
 
-> 说明：torch 为 PyPI 默认 CPU 版，本机虽有 NVIDIA GPU，但按任务单第 9.4 节不折腾
-> CUDA 构建，全部功能与性能用 CPU 完成，CUDA 记为「未测」。
+> 说明：功能闭环先用 PyPI 默认 CPU 版 torch 完成；随后补装 CUDA 版 torch
+> （2.14.1+cu130，见 S-001 第 6 节）测了 YOLOX CUDA 检测。`uv.lock` 仍锁定 CPU 版，
+> 未改动；重新 `uv sync` 会回退到 CPU 版 torch。
 
 ## 2. 仓库 commit
 
@@ -172,16 +173,17 @@ API `python -m nightlens.api --state … --batch-root "llvip10=data\llvip10\run\
 - 输入数据：LLVIP 经 hf-mirror 获取，尺寸 `(1024,1280,3)` 正确、QC 分级与 Mac 一致，
   证明输入内容功能等价；未改任何融合算法去迎合哈希（按任务单要求）。
 
-## 7. 性能（CPU-only，3 次取中位数）
+## 7. 性能（3 次取中位数）
 
 | 实验 | 中位数 | 最小 | 最大 |
 |---|---:|---:|---:|
 | classical 融合 10 组 | 2408 ms | 2264 | 2428 |
 | TarDAL 融合 10 组（CPU） | 19498 ms | 19097 | 19768 |
 | YOLOX 检测 10 组（`--device cpu`） | 8503 ms | 8371 | 8521 |
+| YOLOX 检测 10 组（`--device cuda`） | 5717 ms | 5644 | 7992 |
 
-CUDA 与峰值显存：**未测**（torch CPU 版，`cuda.is_available()=False`）。详见
-`specs/spikes/S-001-demo-machine.md`。
+YOLOX CUDA 峰值显存：**3186 MiB**（nvidia-smi 采样）。CUDA 检测比 CPU 快约 1.5×。
+详见 `specs/spikes/S-001-demo-machine.md`。
 
 ## 8. 代码改动清单
 
@@ -199,7 +201,7 @@ CUDA 与峰值显存：**未测**（torch CPU 版，`cuda.is_available()=False`�
 
 ## 9. 未完成项 / 阻塞 / 已知限制
 
-1. **CUDA 未测**：torch 为 PyPI CPU 版，本机 RTX 4060 未用于推理。CPU 结果有效，CUDA 记为未测。
+1. **CUDA 已测（YOLOX 检测）**：补装 torch 2.14.1+cu130 后 `--device cuda` 正常，50 候选一致。**TarDAL 仍为 CPU 推理**（后端无 device 参数，已知限制，未改代码）。
 2. **PowerShell 7 未装**：本机仅 PowerShell 5.1；`check.ps1` 已兼容 5.1，无需 7 也能跑门禁。
 3. **跨机像素哈希不一致**：10/10 不一致（归因 CPU 架构浮点，见 6.4），未改算法迎合。
 4. 输入数据/权重需代理或镜像获取：本机直连 github/huggingface 不通，依赖 Clash 代理或国内镜像。
