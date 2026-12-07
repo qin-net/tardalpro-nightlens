@@ -1,8 +1,8 @@
 # 001 批次接入、质检与融合
 
-- 状态：进行中（classical 全链路与真实 LLVIP 10 组已跑通；TarDAL/演示机待 S-001）
+- 状态：进行中（classical 与 TarDAL 两条融合路径均已在 Mac CPU 跑通真实 LLVIP 10 组；演示机性能待 S-001）
 - 需求映射：`NL-01` / `NL-02` / `NL-03`（覆盖到「一批图 → 质检结论 + 融合图 + 证据落盘」，不含检测）
-- 依赖：S-001（TarDAL 运行时）、D-002（权重离线）、D-007（演示机）、D-008（输入为配对图）、D-012（经典融合默认、TarDAL 留入口）、D-013（夜间质检档位）
+- 依赖：S-001（演示机性能）、D-002（权重离线）、D-007（演示机）、D-008（输入为配对图）、D-012（经典融合默认、TarDAL 入口）、D-013（夜间质检档位）、D-017（TarDAL Mac CPU 接入）
 - 本切片不引入的新对象：`candidate`、`alarm`、`level`
 
 ## 1. 问题、目标、范围
@@ -15,7 +15,7 @@
 
 - 目录扫描 + 按文件名规则配对（`<camera>_<timestamp>_ir.*` / `_vi.*`）
 - 质检四项：尺寸一致、亮度均值、Laplacian 方差、相位相关配准峰值
-- 融合：默认经典 Laplacian 金字塔（`--backend classical`），TarDAL 保留为正式后端入口（`--backend tardal`）；记录实际方法与 `alpha`
+- 融合：默认经典 Laplacian 金字塔（`--backend classical`），TarDAL-DT 为正式后端（`--backend tardal`，需本地权重与 torch）；记录实际方法与 `alpha`
 - 证据：融合图、质检 JSON、manifest 按内容哈希落盘
 - CLI：`python -m nightlens.batch --input <dir> --out <dir>`
 
@@ -45,7 +45,7 @@ P0 只在演示机本机运行，没有账号体系。HTTP 服务（003 起）�
 
 - **空**：目录下没有任何配对 → 退出码 2，输出「未找到可配对文件」，不生成 manifest。
 - **加载**：`model_loading → ready`，CLI 每 10 组打一行进度。
-- **失败**：`--backend tardal` 的运行时未接入或缺权重 → 退出码 3，错误码 `model_unavailable`，不逐组重试；classical 后端不需要权重。
+- **失败**：`--backend tardal` 缺 torch、缺权重或权重损坏 → 退出码 3，错误码 `model_unavailable`，不逐组重试；classical 后端不需要权重。
 - **部分成功**：有用例失败 → 退出码 1，`partial` 状态，manifest 里逐组写明原因。
 - **成功**：退出码 0，manifest 里 `status=done`。
 
@@ -76,7 +76,8 @@ P0 只有 CLI，无 HTTP：
 ```
 python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 # 默认 --backend classical，不需要权重，断网可跑
-# 正式算法入口：--backend tardal --weights weights/v1（当前未接入，退出 3）
+# 正式算法后端：--backend tardal --weights weights/v1（需本地权重 + torch；
+# 缺失时退出 3，不下载、不回退）
 # 夜间真实数据：--qc-profile night（默认 default，不自动切换，见 D-013）
 # 默认不发起任何网络请求；TarDAL 权重必须本地预置（D-002）
 ```
@@ -94,15 +95,16 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 | 服务 | 版本 | 配置 |
 |---|---|---|
 | Classical fuse（默认） | OpenCV Laplacian 金字塔，最多 4 层 | 无权重、无网络；顶层 `alpha=0.8` |
-| TarDAL fuse（正式入口） | 权重 `tardal-dt.pth`，sha256 待 S-001 填 | 本地路径，禁止运行时下载；当前 `available=False` |
-| Saliency | `mask-u2.pth` | 同上，仅 TarDAL 路径使用 |
+| TarDAL fuse（正式后端） | TarDAL-DT 生成器，权重 `tardal-dt.pth` 1,202,363 B，sha256 `887b12bd…` | 本地路径，禁止运行时下载；有 torch + 权重时 `available=True`，CPU 推理 |
+| Saliency | `mask-u2.pth` 4,819,397 B，sha256 `efb2c61c…` | 仅用于 manifest 权重审计，融合推理不加载 |
 | 二次混合 | `alpha=0.8`（经典融合顶层权重） | 写入 manifest，改值必须改决策记录 |
 
 ## 4. 验收标准
 
 - Given 10 组合法配对图，When 跑一次 CLI，Then 生成 10 张融合图 + `pairs.jsonl` 10 行 + `manifest.json`，退出码 0。
 - Given 没有权重目录、未加 `--backend`，When 跑完整模式，Then 使用 `classical-laplacian` 融合，`fusion` 字段写入逐组记录与 manifest，退出码 0。
-- Given `--backend tardal` 且运行时未接入，When 跑批，Then 退出码 3、`model_unavailable`，不生成半批产物，不静默回退经典。
+- Given `--backend tardal` 且 torch/权重缺失或权重损坏，When 跑批，Then 退出码 3、`model_unavailable`，不生成半批产物，不静默回退经典。
+- Given `--backend tardal --weights weights/v1` 且权重就位，When 跑批，Then 逐组 `fusion=tardal`，融合图与 manifest 权重 sha256 落盘，两次运行 evidence 一致。
 - Given 夜间配对（VI 亮度约 5、IR 正常），When 用 `--qc-profile night`，Then 不再因 VI 暗或跨模态相位峰低而 `degraded`；默认档位仍会标 `too_dark_vi`。
 - Given 位移 100 px 的配对，When 用 night 档，Then 仍标 `misaligned`。
 - Given 某一组缺 `_vi`，When 跑批，Then 该组进 `rejected[reason=missing_vi]`，其余组正常完成，退出码 1、状态 `partial`。
@@ -114,8 +116,8 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 
 ## 5. 技术决策与风险
 
-- 决策：D-001（GPL）、D-002（权重离线）、D-007（演示机）、D-008（配对图入口）、D-012（经典融合默认、TarDAL 入口）、D-013（夜间质检档位）。
-- 风险：**GPL-3.0** 只作用于 TarDAL 路径；classical 路径无 GPL 依赖，但材料不得再宣称使用了 TarDAL。
+- 决策：D-001（GPL）、D-002（权重离线）、D-007（演示机）、D-008（配对图入口）、D-012（经典融合默认、TarDAL 入口）、D-013（夜间质检档位）、D-017（TarDAL Mac CPU 接入）。
+- 风险：**GPL-3.0** 只作用于 TarDAL 路径（`vendor/tardal/` 与 `nightlens/tardal_net.py`）；classical 路径无 GPL 依赖。材料引用融合结果时必须写明实际后端，不能把 classical 结果说成 TarDAL。
 - 风险：night 档位只由 10 组 LLVIP 校准，64 px 与 1.0/5.0 可能仍误判；扩大样本前不再放宽，manifest 保留 `qc_profile` 供追溯。
 - 风险：`alpha=0.8` 在经典融合里是顶层可见光权重，没有消融，材料里不能当创新点讲。
 - 风险：现有 `app.py` 在尺寸不一致时静默 resize，会掩盖错位。本切片改为拒绝——这会改变现有前端行为，需在 003 说明。
@@ -125,7 +127,7 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 
 1. 目录扫描 + 配对 + 原因码（含单测：缺一路、重名、大小写扩展名）。
 2. 质检四函数 + 单测（用合成图构造过暗、模糊、错位各一例）。
-3. `fuse()` 封装：`FusionBackend` 协议 + 经典 Laplacian 默认；TarDAL 保留入口；`fusion`/`alpha` 写 manifest。
+3. `fuse()` 封装：`FusionBackend` 协议 + 经典 Laplacian 默认；TarDAL-DT 正式后端；`fusion`/`alpha` 写 manifest。
 4. CLI + `pairs.jsonl` + 断点续跑。
 5. LLVIP 10 组跑通，产出第一份 manifest。
 
@@ -143,6 +145,10 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
   --out /tmp/nightlens-llvip10/out-final-default
 .venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in \
   --out /tmp/nightlens-llvip10/out-final-night --qc-profile night
+# TarDAL-DT 正式后端（本地权重；CPU 推理，不出性能结论）
+.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in \
+  --out /tmp/nightlens-llvip10/out-tardal --weights weights/v1 \
+  --backend tardal --qc-profile night
 ```
 
 ### 7.2 结果
@@ -152,12 +158,19 @@ default: status=done  counts ok=0  degraded=10 reject=0  fused=10 evidence=10  0
 night:   status=done  counts ok=9  degraded=1  reject=0  fused=10 evidence=10  0.5354 s
 night 唯一 degraded：llvip_190302 reasons=["misaligned"]（位移粗检）
 四次运行（default/night × 2）evidence 哈希集合一致：fc4ec6333f2adb90
+
+TarDAL-DT（Mac CPU，max_side=1024）：
+status=done  counts ok=9  degraded=1  reject=0  fused=10  evidence=10
+fusion=tardal  weights=[(tardal-dt.pth, present, 1202363), (mask-u2.pth, present, 4819397)]
+两次运行 evidence 哈希逐张一致（10/10），run duration_s 28.4598 / 约 12.0（第二次热缓存）
 ```
 
 ### 7.3 未完成与已知限制
 
-- 演示机未定，S-001 未跑 → TarDAL 路径与性能数字空缺；7.2 的耗时是 Mac CPU 上 classical 的数字，不能当演示机性能。
-- 经典 Laplacian 融合已实现并覆盖单测；TarDAL 正式后端只有入口，`available=False`，`--backend tardal` 退出 3。
+- 演示机未定，S-001 未跑 → TarDAL 的耗时、显存与跨机器一致性仍未验证；7.2 的 TarDAL 耗时是 Mac CPU 数字，不能当演示机性能。
+- TarDAL-DT 已在 Mac CPU 接入并跑通真实 LLVIP 10 组：10/10 fused、`fusion=tardal`、两次 evidence 逐字节一致；模型加载由 `scripts/check_tardal_offline.py` 覆盖。但权重与生成器是 GPL-3.0，分发时须带 `vendor/tardal/LICENSE`。
+- TarDAL 推理输入最长边限制 1024（`TARDAL_MAX_SIDE`）以控制 CPU 内存与耗时；输出按原尺寸回放。该限制会影响极细纹理，演示机若要全分辨率需单独评估。
+- 经典 Laplacian 仍是默认后端：零 torch/权重依赖，断网最稳；TarDAL 需显式 `--backend tardal --weights weights/v1`。
 - 10 组真实 LLVIP 已在 Mac 上跑通（classical、`--qc-profile night`）：9 `ok` + 1 `degraded`（190302 位移粗检保留），10/10 融合与证据落盘；默认档位 10/10 `degraded`，原因是夜间低照度与异源相位峰，见 D-013。
 - night 档位的 64 px 与 1.0/5.0 仅由这 10 组校准，样本扩大前不再放宽；默认档位不做自动切换。
 - 扫描已覆盖单文件 16 MB 上限、配对原因码、断点续跑与原子 manifest。
@@ -187,4 +200,7 @@ night 唯一 degraded：llvip_190302 reasons=["misaligned"]（位移粗检）
 | 5 真实 LLVIP 10 组（default） | `.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in --out .../out-final-default` | `done`；`ok=0/degraded=10`，10/10 fused，10 evidence，0.5525 s；四类原因全部命中（夜图正常特征，见 D-013） |
 | 5 真实 LLVIP 10 组（night） | `.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in --out .../out-final-night --qc-profile night` | `done`；`ok=9/degraded=1`（llvip_190302 `misaligned`），10/10 fused，10 evidence，0.5354 s；`fusion=classical-laplacian`、`qc_profile=night` |
 | 5 真实跑批确定性 | 对比 default/night 各跑两次的 evidence sha256 集合 | 四次一致：`fc4ec6333f2adb90` |
+| 3 TarDAL 后端（单元） | `.venv/bin/pytest -q tests/test_fuse.py tests/test_batch.py` | 23 passed；红：`ModuleNotFoundError: nightlens.tardal_net` / `FusionUnavailable`；本地 checkpoint 可加载、64×64 输出确定性、缺权重退出 3、batch 记录 `fusion=tardal` |
+| 3/5 TarDAL 真实 10 组 | `.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in --out .../out-tardal --weights weights/v1 --backend tardal --qc-profile night` | `done`；10/10 fused，`fusion=tardal`，权重 sha256 落盘；两次运行 evidence 逐张一致；Mac CPU 28.46 s / 12.0 s，**不作性能结论** |
+| 3 TarDAL 模型加载门禁 | `bash scripts/check.sh` | `model-load` 不再跳过：64×64 CPU 8 ms，sha256 `2012ccfe1005e9a4`，两次一致 |
 

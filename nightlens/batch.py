@@ -256,7 +256,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--backend",
         choices=("classical", "tardal"),
         default="classical",
-        help="融合后端；tardal 为正式算法入口，尚未接入运行时",
+        help="融合后端；tardal 需本地权重与 torch，缺失时显式退出 3",
     )
     parser.add_argument("--scan-only", action="store_true")
     parser.add_argument(

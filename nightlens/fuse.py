@@ -1,14 +1,15 @@
-"""融合后端：默认经典 Laplacian 金字塔，TarDAL 保留为正式算法入口。
+"""融合后端：默认经典 Laplacian 金字塔，TarDAL 为正式算法后端。
 
-P0 先保证链路可跑：经典方法不依赖 torch/GPU/权重，现场断网也能出图。
-正式算法接入时只需实现 ``TarDALFusion``（或新增同协议后端），batch 与
-manifest 的选择逻辑不变；``fusion`` 字段会记录实际使用的方法。
+经典方法不依赖 torch/GPU/权重，断网也能出图，因此仍做默认。TarDAL
+后端在本地存在 ``tardal-dt.pth`` 且装有 torch 时可用，CPU 推理；
+缺少任一条件时显式不可用，batch 退出 3，不做静默回退。
 """
 
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import cv2
 import numpy as np
@@ -22,7 +23,9 @@ class FusionUnavailable(RuntimeError):
 
 class FusionBackend(Protocol):
     name: str
-    available: bool
+
+    @property
+    def available(self) -> bool: ...
 
     def fuse(self, ir_path: Path, vi_path: Path) -> np.ndarray: ...
 
@@ -104,21 +107,173 @@ class ClassicalFusion:
         return np.clip(np.rint(current), 0, 255).astype(np.uint8)
 
 
+TARDAL_WEIGHT_NAMES = ("tardal-dt.pth", "tardal.pth")
+TARDAL_MAX_SIDE = 1024
+
+
+def _torch_available() -> bool:
+    return importlib.util.find_spec("torch") is not None
+
+
+def _find_tardal_weight(weights_dir: Path | None) -> Path | None:
+    """只在本地找 ``tardal-dt.pth``；绝不下载，也绝不从网络补权重。"""
+    if weights_dir is not None:
+        candidate = Path(weights_dir)
+        if candidate.is_file():
+            return candidate
+        roots = [candidate]
+    else:
+        roots = [Path(__file__).resolve().parents[1] / "weights"]
+
+    for root in roots:
+        for name in TARDAL_WEIGHT_NAMES:
+            for path in (root / name, root / "v1" / name):
+                if path.is_file():
+                    return path
+        if root.is_dir():
+            for name in TARDAL_WEIGHT_NAMES:
+                matches = sorted(root.rglob(name))
+                if matches:
+                    return matches[0]
+    return None
+
+
 class TarDALFusion:
-    """正式算法入口：接口与经典后端一致，尚未接入运行时与权重。"""
+    """TarDAL-DT 融合：加载本地权重，在 CPU 上推理，结果确定性可复现。
+
+    这是正式算法后端，但不改变默认值：``--backend classical`` 仍是零依赖
+    兜底。缺少 torch 或权重时 ``available=False``，batch 会显式退出 3，
+    不做静默回退。
+    """
 
     name = "tardal"
-    available = False
-    unavailable_reason = (
-        "TarDAL backend is an entry point only; runtime/weights are not wired. "
-        "Use --backend classical until S-001 lands."
-    )
 
-    def __init__(self, weights_dir: Path | None = None) -> None:
-        self.weights_dir = weights_dir
+    def __init__(
+        self,
+        weights_dir: Path | None = None,
+        *,
+        max_side: int = TARDAL_MAX_SIDE,
+    ) -> None:
+        if max_side < 1:
+            raise ValueError(f"max_side must be >= 1, got {max_side}")
+        self.weights_dir = Path(weights_dir) if weights_dir is not None else None
+        self.max_side = max_side
+        self._weight_path = _find_tardal_weight(self.weights_dir)
+        self._model: Any | None = None
+        if self.available:
+            self._load()
+
+    @property
+    def available(self) -> bool:
+        return self._weight_path is not None and _torch_available()
+
+    @property
+    def unavailable_reason(self) -> str:
+        if self._weight_path is None:
+            return (
+                "TarDAL weight not found; expected tardal-dt.pth under "
+                f"{self.weights_dir or 'weights/'} (offline, no download)"
+            )
+        if not _torch_available():
+            return (
+                "TarDAL runtime requires torch; install the optional "
+                "detect dependencies before using --backend tardal"
+            )
+        return ""
+
+    def _load(self) -> None:
+        import torch
+
+        from nightlens.tardal_net import TardalGenerator
+
+        assert self._weight_path is not None
+        model = TardalGenerator()
+        try:
+            state = torch.load(
+                self._weight_path, map_location="cpu", weights_only=True
+            )
+        except TypeError:  # pragma: no cover - old torch without weights_only
+            state = torch.load(self._weight_path, map_location="cpu")
+        except Exception as exc:
+            raise FusionUnavailable(
+                f"TarDAL checkpoint could not be loaded: {exc}"
+            ) from exc
+
+        if isinstance(state, dict) and "fuse" in state:
+            state = state["fuse"]
+        if not isinstance(state, dict):
+            raise FusionUnavailable(
+                "TarDAL checkpoint must be a state_dict or contain a 'fuse' state_dict"
+            )
+        state = {key: value for key, value in state.items() if key != "use_eval"}
+        try:
+            model.load_state_dict(state)
+        except (RuntimeError, TypeError) as exc:
+            raise FusionUnavailable(
+                f"TarDAL checkpoint is incompatible with the generator: {exc}"
+            ) from exc
+        model.eval()
+        self._model = model
 
     def fuse(self, ir_path: Path, vi_path: Path) -> np.ndarray:
-        raise FusionUnavailable(self.unavailable_reason)
+        if self._model is None:
+            raise FusionUnavailable(self.unavailable_reason)
+        import torch
+
+        ir = cv2.imread(str(ir_path), cv2.IMREAD_GRAYSCALE)
+        vi = cv2.imread(str(vi_path), cv2.IMREAD_COLOR)
+        if ir is None:
+            raise ValueError(f"cannot read image: {ir_path}")
+        if vi is None:
+            raise ValueError(f"cannot read image: {vi_path}")
+        if ir.shape[:2] != vi.shape[:2]:
+            ir = cv2.resize(
+                ir, (vi.shape[1], vi.shape[0]), interpolation=cv2.INTER_AREA
+            )
+
+        original_height, original_width = vi.shape[:2]
+        resized = False
+        height, width = original_height, original_width
+        longest = max(height, width)
+        if longest > self.max_side:
+            scale = self.max_side / longest
+            width = max(1, round(width * scale))
+            height = max(1, round(height * scale))
+            ir = cv2.resize(ir, (width, height), interpolation=cv2.INTER_AREA)
+            vi = cv2.resize(vi, (width, height), interpolation=cv2.INTER_AREA)
+            resized = True
+
+        # TarDAL 在 YCbCr 空间融合：IR 与 VI 的 Y 通道进网络，色度沿用 VI。
+        ycrcb = cv2.cvtColor(vi, cv2.COLOR_BGR2YCrCb)
+        ir_tensor = torch.from_numpy(
+            np.ascontiguousarray(ir, dtype=np.float32) / 255.0
+        )[None, None]
+        vi_tensor = torch.from_numpy(
+            np.ascontiguousarray(ycrcb[:, :, 0], dtype=np.float32) / 255.0
+        )[None, None]
+        with torch.inference_mode():
+            fused = self._model(ir_tensor, vi_tensor)
+        fused_y = (
+            fused[0, 0]
+            .detach()
+            .clamp(0.0, 1.0)
+            .cpu()
+            .numpy()
+        )
+        ycrcb_out = np.empty((height, width, 3), dtype=np.uint8)
+        ycrcb_out[:, :, 0] = np.clip(np.rint(fused_y * 255.0), 0, 255).astype(
+            np.uint8
+        )
+        ycrcb_out[:, :, 1:] = ycrcb[:, :, 1:]
+        result = cv2.cvtColor(ycrcb_out, cv2.COLOR_YCrCb2BGR)
+
+        if resized:
+            result = cv2.resize(
+                result,
+                (original_width, original_height),
+                interpolation=cv2.INTER_LINEAR,
+            )
+        return result
 
 
 def make_backend(

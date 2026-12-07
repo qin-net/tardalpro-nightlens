@@ -65,9 +65,13 @@ else
   skip "web" "node 未安装"
 fi
 
-# 阶段 0 要求「断网下能加载一次融合模型」。classical 后端已由 fusion-offline
-# 覆盖；TarDAL 正式后端仍等 S-001 的运行时与权重，显式跳过而不是假装覆盖。
-skip "model-load" "TarDAL 正式后端未接入（S-001）；classical 已由 fusion-offline 覆盖"
+# 阶段 0 要求「断网下能加载一次融合模型」。classical 后端由 fusion-offline
+# 覆盖；TarDAL 权重在 weights/v1/ 时再跑真实加载，缺失则显式跳过（D-002）。
+if [ -f weights/v1/tardal-dt.pth ]; then
+  step "model-load" "$PYTHON" scripts/check_tardal_offline.py
+else
+  skip "model-load" "weights/v1/tardal-dt.pth 未就位（D-002 禁止运行时下载）"
+fi
 
 echo
 if [ ${#skipped[@]} -gt 0 ]; then

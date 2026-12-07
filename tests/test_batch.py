@@ -3,6 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 from nightlens.batch import main, run_batch
 
@@ -211,12 +212,11 @@ def test_classical_backend_is_default_without_weights(tmp_path: Path) -> None:
 
 def test_tardal_backend_without_runtime_exits_3(tmp_path: Path) -> None:
     _pair(tmp_path / "in", "camA_20261121T234000")
-    weights = _weights(tmp_path / "weights")
 
     outcome = run_batch(
         tmp_path / "in",
         tmp_path / "out",
-        weights_dir=weights,
+        weights_dir=tmp_path / "absent",
         backend="tardal",
     )
 
@@ -224,6 +224,37 @@ def test_tardal_backend_without_runtime_exits_3(tmp_path: Path) -> None:
     assert "model_unavailable" in outcome.message
     assert "TarDAL" in outcome.message
     assert not (tmp_path / "out" / "manifest.json").exists()
+
+
+def test_tardal_backend_fuses_with_local_checkpoint(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    from nightlens.tardal_net import TardalGenerator
+
+    _pair(tmp_path / "in", "camA_20261121T234000")
+    weights = tmp_path / "weights"
+    weights.mkdir()
+    torch.save(TardalGenerator().state_dict(), weights / "tardal-dt.pth")
+    (weights / "mask-u2.pth").write_bytes(b"mask")
+
+    outcome = run_batch(
+        tmp_path / "in",
+        tmp_path / "out",
+        weights_dir=weights,
+        backend="tardal",
+        run_id="run-tardal",
+    )
+
+    assert outcome.exit_code == 0
+    assert outcome.status == "done"
+    records = _records(tmp_path / "out" / "pairs.jsonl")
+    assert records[0]["fused"] is True
+    assert records[0]["fusion"] == "tardal"
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    assert manifest["runs"][0]["fusion"] == "tardal"
+    assert [item["status"] for item in manifest["runs"][0]["weights"]] == [
+        "present",
+        "present",
+    ]
 
 
 def test_cli_default_backend_runs_classical_fusion(tmp_path: Path) -> None:

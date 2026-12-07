@@ -123,3 +123,20 @@
 - **背景**：D-014 留出的 `YoloXDetector` 需要真实推理。仓库原有 `pipeline/detect.py` 面向训练/评估，且无现成权重；官方 YOLOX 为 Apache-2.0，和 TarDAL 的 GPL-3.0 隔离。演示机未就绪（S-001），但 Mac CPU 可以先验证预处理、后处理、类别映射与候选装配是否真实闭环。
 - **决定**：把官方 YOLOX（commit `6ddff4824372906469a7fae2dc3206c7aa4bbaee`）的 `yolox/` 包与 `exps/default/yolox_s.py` 原样放入 `vendor/yolox/`，保留 `LICENSE` 与 `SOURCE_COMMIT`；权重 `yolox_s.pth`（72,089,125 字节，sha256 `f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30`）放 `weights/v1/` 且 gitignore，运行时**不下载**。预处理在 `nightlens/detect.py` 本地实现（BGR、letterbox 114、CHW float32、比例还原），不导入 `yolox.data`（会拉 pycocotools）；COCO 80 类名复制到本仓库。torch/torchvision 等只在 `detect` 可选依赖组，缺失时后端显式不可用。
 - **后果**：Mac CPU 上 10 组 LLVIP 已跑通（50 候选，单源 41 / 双源 9），但**不记录/不引用性能结论**——耗时、显存与召回只在 S-001 演示机或 B1 对照实验里给。若后续升级 YOLOX 版本，必须同步 `SOURCE_COMMIT`、权重 hash 与类别顺序；任何离线权重缺失都必须继续退出 3，不得静默换模型。
+
+---
+
+## D-016 手机端走局域网 + 一次性 token，不做公网部署
+
+- **背景**：`NL-15` 要求手机完成一次复核，但后端 `validate_host()` 只允许回环，手机物理上无法访问。可选：公网部署、局域网 + token、导出离线证据包。推理依赖演示机 GPU（D-007），公网服务器没有显卡；且公网会让原图离开本机，与「全部本地」冲突，现场断网也会直接失效。
+- **决定**：局域网拓扑。`--host 0.0.0.0` 必须与 `--token` 同时出现，缺一拒绝启动；默认仍是 `127.0.0.1` 且免 token，现有行为与测试不变。token 只授予读批次、读证据、提交复核，不授予 `POST /grade`。拒绝公网部署，也拒绝在手机上跑推理。拒绝一开始就上 Capacitor——先让手机浏览器能打开，壳最后再加。
+- **后果**：材料必须主动声明「演示时原图在同一热点内的本团队设备间传输，模型与数据不出演示机」，这是本决策唯一的实质性妥协；赛区若禁止自建热点，需要降级为录屏演示。Capacitor 加壳随时可补，但首次构建需联网拉 Gradle，演示机必须提前预热。
+
+---
+
+## D-017 TarDAL-DT 在 Mac CPU 上接入，默认仍 classical
+
+- **背景**：D-007 与 D-012 把 TarDAL 正式后端留给演示机，理由是 CUDA。但 TarDAL-Poss 的 `pipeline/fuse.py` 已显式回退到 CPU，生成器只是普通 Conv/BatchNorm/ReLU/Tanh，权重仅 1.1 MB；Mac 上缺的是接线，不是算力可行性。若继续把 TarDAL 当作「只有演示机才能碰」，真实融合质量在开发期无法验证。
+- **决定**：只把 TarDAL 推理生成器（`module/fuse/generator.py`）按 GPL-3.0 适配到 `nightlens/tardal_net.py`，推理逻辑写在 `TarDALFusion`：本地 `tardal-dt.pth`、torch CPU、YCbCr 融合、最长边 1024、输出回原尺寸。权重离线放 `weights/v1/`，运行时禁止下载；`--backend tardal` 在 torch/权重缺失或权重损坏时继续退出 3。默认仍是 `classical-laplacian`，不改变零依赖兜底。
+- **证据**：Mac CPU 真实 LLVIP 10 组 10/10 fused，两次 evidence 逐字节一致；`model-load` 64×64 约 8 ms。权重 sha256 `887b12bd9928ee87c17cbc3cbaef5079778a678e437cba91d607b1fa66856834`，来源与许可见 `vendor/tardal/SOURCE.md`。
+- **后果**：Mac 从此能验证 TarDAL 的功能正确性，但**性能、显存、跨机器一致性仍只在 S-001 演示机上出数**，D-007 未被推翻。GPL 只覆盖 TarDAL 路径；分发必须携带 `vendor/tardal/LICENSE`。最长边 1024 是 CPU 内存/耗时的折中，演示机若需全分辨率，需在 S-001 中单独评估。

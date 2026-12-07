@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -6,6 +8,10 @@ from nightlens.fuse import (
     ClassicalFusion,
     FusionUnavailable,
     make_backend,
+)
+
+REAL_TARDAL_WEIGHT = (
+    Path(__file__).resolve().parents[1] / "weights" / "v1" / "tardal-dt.pth"
 )
 
 
@@ -68,13 +74,54 @@ def test_classical_fusion_validates_alpha():
         ClassicalFusion(alpha=1.5)
 
 
-def test_tardal_is_a_visible_entry_point_but_not_available(tmp_path):
+def test_tardal_without_weights_is_explicitly_unavailable(tmp_path):
     backend = make_backend("tardal", weights_dir=tmp_path)
 
     assert backend.name == "tardal"
     assert backend.available is False
     with pytest.raises(FusionUnavailable, match="TarDAL"):
         backend.fuse(tmp_path / "ir.png", tmp_path / "vi.png")
+
+
+def test_tardal_fuses_with_local_checkpoint(tmp_path):
+    torch = pytest.importorskip("torch")
+    from nightlens.tardal_net import TardalGenerator
+
+    torch.save(TardalGenerator().state_dict(), tmp_path / "tardal-dt.pth")
+    ir = np.full((64, 64), 90, dtype=np.uint8)
+    vi = np.zeros((64, 64, 3), dtype=np.uint8)
+    vi[:, :, 1] = 120
+    ir_path = _write(tmp_path, "ir.png", ir)
+    vi_path = _write(tmp_path, "vi.png", vi)
+
+    backend = make_backend("tardal", weights_dir=tmp_path)
+    first = backend.fuse(ir_path, vi_path)
+    second = backend.fuse(ir_path, vi_path)
+
+    assert backend.name == "tardal"
+    assert backend.available is True
+    assert first.shape == (64, 64, 3)
+    assert first.dtype == np.uint8
+    assert np.array_equal(first, second)
+
+
+@pytest.mark.skipif(
+    not REAL_TARDAL_WEIGHT.is_file(), reason="TarDAL-DT weight is not present"
+)
+def test_tardal_real_weight_smoke(tmp_path):
+    pytest.importorskip("torch")
+    rng = np.random.default_rng(5)
+    ir = rng.integers(20, 220, size=(96, 128), dtype=np.uint8)
+    vi = rng.integers(20, 220, size=(96, 128, 3), dtype=np.uint8)
+    ir_path = _write(tmp_path, "ir.png", ir)
+    vi_path = _write(tmp_path, "vi.png", vi)
+
+    backend = make_backend("tardal", weights_dir=REAL_TARDAL_WEIGHT.parent)
+    fused = backend.fuse(ir_path, vi_path)
+
+    assert fused.shape == (96, 128, 3)
+    assert fused.dtype == np.uint8
+    assert fused.std() > 0
 
 
 def test_unknown_backend_is_rejected(tmp_path):
