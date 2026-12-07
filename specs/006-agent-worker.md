@@ -163,6 +163,6 @@ bash scripts/check.sh
 ### 7.3 未完成与已知限制
 
 - 默认注册表只有 `check_pair`；融合/检测节点未注册时按契约落 `tool_unavailable`，等 S-001 工具接入。
-- 工作台只显示 job 级进度，尚未做逐条 item 的失败原因视图。
+- 工作台已提供 `/job/{id}` 逐条 item 视图（状态/尝试/错误）；真实工具耗时下的「pending 且 attempt 已加」文案仍未在页面突出，接口已返回 attempt。
 - 并发只按单 worker 设计；`job_busy` 只挡住顺序重入，不做跨进程锁。
 - 真实工具耗时下的「pending 且 attempt 已加」文案尚未在页面突出；接口已返回 attempt。

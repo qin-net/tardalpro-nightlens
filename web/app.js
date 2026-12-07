@@ -135,6 +135,25 @@
     return wrap;
   }
 
+  function progressCell(progress) {
+    const data = progress || {};
+    const percent = Math.max(0, Math.min(100, Number(data.percent) || 0));
+    const cell = el("div", "progress-cell");
+    const bar = el("div", "progress-bar");
+    const fill = el("div", "progress-fill");
+    fill.style.width = percent + "%";
+    bar.append(fill);
+    cell.append(
+      bar,
+      el(
+        "span",
+        "muted",
+        (data.completed || 0) + "/" + (data.total || 0) + " · " + percent + "%"
+      )
+    );
+    return cell;
+  }
+
   function jobsTable(jobs) {
     if (!jobs.length) {
       return el("p", "empty", "暂无任务。");
@@ -142,35 +161,15 @@
     return table(
       ["任务", "批次", "状态", "进度", "创建时间"],
       jobs.map(function (job) {
-        const progress = job.progress || {};
-        const percent = Math.max(0, Math.min(100, Number(progress.percent) || 0));
-        const cell = el("div", "progress-cell");
-        const bar = el("div", "progress-bar");
-        const fill = el("div", "progress-fill");
-        fill.style.width = percent + "%";
-        bar.append(fill);
-        cell.append(
-          bar,
-          el(
-            "span",
-            "muted",
-            (progress.completed || 0) +
-              "/" +
-              (progress.total || 0) +
-              " · " +
-              percent +
-              "%"
-          )
-        );
         return [
-          job.job_id,
+          link("/job/" + encodeURIComponent(job.job_id), job.job_id),
           job.batch_id,
           el(
             "span",
             "job-status job-" + job.status,
             L.jobStatusLabel(job.status)
           ),
-          cell,
+          progressCell(job.progress),
           L.formatTime(job.created_at),
         ];
       })
@@ -690,6 +689,147 @@
     view.replaceChildren.apply(view, nodes);
   }
 
+  function jobCounts(counts) {
+    const source = counts || {};
+    const labels = {
+      pending: "待执行",
+      ok: "成功",
+      degraded: "降级",
+      skipped: "跳过",
+      failed: "失败",
+    };
+    const wrap = el("section", "counts");
+    Object.keys(labels).forEach(function (key) {
+      const card = el("div", "count");
+      card.append(el("span", "count-label", labels[key]));
+      card.append(el("strong", "count-value", source[key] || 0));
+      wrap.append(card);
+    });
+    return wrap;
+  }
+
+  function jobItemsTable(items) {
+    if (!items.length) {
+      return el("p", "empty", "暂无条目。");
+    }
+    return table(
+      ["片段", "节点", "状态", "尝试", "证据", "错误"],
+      items.map(function (item) {
+        return [
+          item.clip_id,
+          item.node,
+          el(
+            "span",
+            "item-status item-" + item.status,
+            L.itemStatusLabel(item.status)
+          ),
+          item.attempt,
+          (item.evidence_ids || []).join("、") || "—",
+          item.error || "—",
+        ];
+      })
+    );
+  }
+
+  async function renderJob(params) {
+    const jobId = params.job_id;
+    let initial;
+    try {
+      initial = await Promise.all([
+        api("/api/v1/jobs/" + encodeURIComponent(jobId)),
+        api("/api/v1/jobs/" + encodeURIComponent(jobId) + "/items"),
+      ]);
+    } catch (error) {
+      if (error instanceof ApiError && error.httpStatus === 404) {
+        setStatus("任务不存在");
+        document.title = "任务不存在 · 夜瞳 NightLens";
+        view.replaceChildren(
+          breadcrumb([{ href: "/", label: "任务列表" }]),
+          heading("任务 " + jobId),
+          el("p", "empty", "任务不存在或任务队列未启用。")
+        );
+        return;
+      }
+      throw error;
+    }
+
+    const detail = el("section", "job-detail");
+
+    function paint(job, items) {
+      setStatus(
+        "任务 " + job.job_id + " · " + L.jobStatusLabel(job.status)
+      );
+      document.title = "任务 " + job.job_id + " · 夜瞳 NightLens";
+      const summary = el("p", "alarm-summary");
+      summary.append(
+        el(
+          "span",
+          "job-status job-" + job.status,
+          L.jobStatusLabel(job.status)
+        ),
+        el("span", "muted", " 批次 "),
+        link("/batch/" + encodeURIComponent(job.batch_id), job.batch_id)
+      );
+      summary.append(progressCell(job.progress));
+
+      const maxAttempts =
+        job.config && job.config.max_attempts !== undefined
+          ? job.config.max_attempts
+          : "—";
+      const meta = el("p", "muted");
+      meta.textContent =
+        "输入 " +
+        (job.input_dir || "—") +
+        " · 最大尝试 " +
+        maxAttempts +
+        " · 创建 " +
+        L.formatTime(job.created_at) +
+        " · 开始 " +
+        L.formatTime(job.started_at) +
+        " · 结束 " +
+        L.formatTime(job.finished_at);
+
+      detail.replaceChildren(
+        summary,
+        meta,
+        jobCounts(job.counts),
+        el("h2", undefined, "条目"),
+        jobItemsTable(Array.isArray(items) ? items : [])
+      );
+    }
+
+    const job = initial[0];
+    paint(job, initial[1]);
+    view.replaceChildren(
+      breadcrumb([
+        { href: "/", label: "任务列表" },
+        { href: "/job/" + encodeURIComponent(jobId), label: jobId },
+      ]),
+      heading("任务 " + jobId),
+      detail
+    );
+
+    if (job.status === "queued" || job.status === "running") {
+      jobsPoll = setInterval(async function () {
+        if (document.hidden) {
+          return;
+        }
+        try {
+          const [nextJob, nextItems] = await Promise.all([
+            api("/api/v1/jobs/" + encodeURIComponent(jobId)),
+            api("/api/v1/jobs/" + encodeURIComponent(jobId) + "/items"),
+          ]);
+          paint(nextJob, nextItems);
+          if (nextJob.status !== "queued" && nextJob.status !== "running") {
+            stopJobsPolling();
+          }
+        } catch (error) {
+          showError(error);
+        }
+      }, 2000);
+    }
+  }
+
   async function render() {
     clearError();
     stopJobsPolling();
@@ -709,6 +849,8 @@
         await renderAlarm(route.params);
       } else if (route.name === "reviews") {
         await renderReviews(route.params);
+      } else if (route.name === "job") {
+        await renderJob(route.params);
       } else {
         setStatus("页面不存在");
         empty("页面不存在。返回任务列表。");

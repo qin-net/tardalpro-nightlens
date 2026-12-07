@@ -283,6 +283,32 @@ table.grid tbody tr:hover {
   color: var(--high);
 }
 
+.item-status {
+  font-size: 12px;
+}
+
+.item-pending,
+.item-skipped {
+  color: var(--muted);
+}
+
+.item-ok {
+  color: var(--normal);
+}
+
+.item-degraded {
+  color: var(--mid);
+}
+
+.item-failed {
+  color: var(--high);
+}
+
+.job-detail .progress-cell {
+  margin: 8px 0;
+  max-width: 360px;
+}
+
 .versions {
   display: flex;
   align-items: center;

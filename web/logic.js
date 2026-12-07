@@ -35,6 +35,14 @@
     failed: "失败",
   };
 
+  const ITEM_STATUS_LABELS = {
+    pending: "待执行",
+    ok: "成功",
+    degraded: "降级",
+    skipped: "跳过",
+    failed: "失败",
+  };
+
   function levelLabel(level) {
     return LEVEL_LABELS[level] || level || "";
   }
@@ -57,6 +65,10 @@
 
   function jobStatusLabel(status) {
     return JOB_STATUS_LABELS[status] || String(status || "");
+  }
+
+  function itemStatusLabel(status) {
+    return ITEM_STATUS_LABELS[status] || String(status || "");
   }
 
   function countRows(counts) {
@@ -107,6 +119,10 @@
     if (match) {
       return { name: "alarm", params: { alarm_id: decodeURIComponent(match[1]) } };
     }
+    match = pathname.match(/^\/job\/([^/]+)$/);
+    if (match) {
+      return { name: "job", params: { job_id: decodeURIComponent(match[1]) } };
+    }
     return { name: "not-found", params: {} };
   }
 
@@ -117,6 +133,7 @@
     reasonLabel: reasonLabel,
     vlmLabel: vlmLabel,
     jobStatusLabel: jobStatusLabel,
+    itemStatusLabel: itemStatusLabel,
     countRows: countRows,
     formatTime: formatTime,
     isOverBudget: isOverBudget,

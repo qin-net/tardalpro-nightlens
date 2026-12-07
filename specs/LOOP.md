@@ -89,8 +89,9 @@
 - 006 / 任务 28：崩溃恢复 / 空目录 / 未注册工具 / 全失败端到端（合入上述 30 条用例；恢复后只重跑 pending）。
 - 006 / 任务 29：任务 API 接前端 2 s 轮询（`web/app.js`，页面隐藏暂停；node 10 passed）。
 - 006 收尾：API 入口创建 `JobStore` 并 `Worker.start()`，生产服务崩溃遗留 running job 先回 queued；门禁 242 passed。
+- 005 补充：`/job/{id}` 任务详情页，展示逐条 item 状态/尝试/证据/错误，运行中 2 s 轮询、终态停止（node 11 passed，门禁 242 passed）。
 
 ## 上次更新
 
-2026-12-07：006 任务队列/worker/工具契约全部完成（`tests/test_jobs.py` 10 + `tests/test_worker.py` 12 + `tests/test_jobs_api.py` 8 = 30 passed），Web 工作台接入 2 s 任务轮询，门禁 242 passed + node 10 passed，`model-load` 因 S-001 跳过。功能队列已清空；后续仅剩 S-001/S-002 实验与 005 人工清单（7.4）等外部输入。
+2026-12-07：补上任务详情页 `/job/{id}`，任务列表可下钻到逐条 item 的失败原因；`node --test` 11 passed，Python 门禁 242 passed，`model-load` 因 S-001 跳过。功能队列仍为空；后续仅剩 S-001/S-002 实验与 005 人工清单（7.4）等外部输入。
 

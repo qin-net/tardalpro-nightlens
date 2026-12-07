@@ -13,7 +13,7 @@
 
 **范围内**
 
-- 四个页面：任务列表、批次简报、告警详情、复核记录
+- 四个页面：任务列表、批次简报、告警详情、复核记录；任务列表可下钻到任务详情页（逐条 item）
 - 三个补口接口（见 3.3），以及候选证据按 `vi / ir / crop` 分组
 - 空态、加载态、失败态、三种降级态（关融合、关 VLM、超预算）
 - 前端展示逻辑做成纯函数，用 `node --test` 覆盖
@@ -40,6 +40,7 @@
 
 ```
 /                         任务列表：批次、时间、各级数量、最新报告版本
+  ├→ /job/{job_id}        任务详情：状态、进度、逐条 item 的状态/尝试/错误
   └→ /batch/{batch_id}     简报：五级计数、按 rank 的队列、超预算提示、导出
        └→ /alarm/{alarm_id}  详情：VI / IR / 裁剪三图 + 框 + 理由 + VLM 一票 + 确认/驳回
             └→ /batch/{id}/reviews  复核记录：时间线 + 报告版本变化
@@ -86,6 +87,9 @@
 | GET | `/api/v1/batches/{id}/report.md?version=` | **本切片新增**（导出链接） |
 | POST | `/api/v1/alarms/{id}/review` | 已有 |
 | GET | `/api/v1/batches/{id}/evidence/{evidence_id}` | 已有 |
+| GET | `/api/v1/jobs` | 已有（006） |
+| GET | `/api/v1/jobs/{job_id}` | 已有（006） |
+| GET | `/api/v1/jobs/{job_id}/items` | 已有（006） |
 
 ### 3.2 契约
 
@@ -118,6 +122,20 @@
 // GET /api/v1/batches/{id}/report  -> 原 report.json，另加：
 {"versions": [1, 2], "review_budget": 20,
  "over_budget": false, "suggestion": null}
+
+// GET /api/v1/jobs/{job_id}
+{"job_id": "J-1", "batch_id": "b-001", "input_dir": "/data/night",
+ "status": "partial", "config": {"max_attempts": 2},
+ "created_at": "…", "started_at": "…", "finished_at": "…",
+ "progress": {"total": 4, "pending": 0, "ok": 3, "degraded": 0,
+              "skipped": 0, "failed": 1, "completed": 4, "percent": 100},
+ "counts": {"pending": 0, "ok": 3, "degraded": 0, "skipped": 0, "failed": 1}}
+
+// GET /api/v1/jobs/{job_id}/items -> 条目顺序稳定
+[{"item_id": "…", "job_id": "J-1", "clip_id": "c01", "node": "check_pair",
+  "payload": {"vi": "c01_vi.png", "ir": "c01_ir.png"},
+  "status": "failed", "attempt": 2, "error": "ValueError: …",
+  "evidence_ids": []}]
 ```
 
 约束：
@@ -168,6 +186,9 @@ tests/web/logic.test.js   # node --test
 - Given 用 curl 直接发非法 `verdict`，Then 422 `invalid_verdict`，页面提示错误且不改变版本号。
 - Given 证据 id 不存在，Then 图片位置显示「证据缺失」占位，理由与复核按钮仍可用。
 - 一致性：同一批次连开两次，队列顺序完全一致（不依赖前端排序）。
+- Given 一个 `partial` 任务含失败 item，When 打开 `/job/{id}`，Then 每条 item 显示状态、尝试次数与错误原文，失败项无需再查 API。
+- Given 任务处于 `running`，When 停留在详情页，Then 每 2 s 更新进度与条目，`document.hidden` 时暂停；终态后停止轮询。
+- Given 不存在的 `job_id`，Then 页面显示「任务不存在或任务队列未启用」，保留返回列表入口，不白屏。
 
 页面级验收另附人工清单（第 7.4 节），由 D 同学在演示机上按顺序点一遍并签名。
 
@@ -209,13 +230,16 @@ node --test tests/web/logic.test.js
 - 合成端到端：建批次 → 定级 → 证据图 200 → 四页 200 → 驳回返回 `v2/pending` → 记录页含该条；含恶意备注 `<img src=x onerror=…>` 按原文往返，不执行。
 - `node --test tests/web/logic.test.js`：10 passed（路由解析、级别/理由/VLM/任务状态文案、预算边界、证据 URL 编码、时间格式）。
 - 任务列表接 `GET /api/v1/jobs`：2 s 轮询、页面隐藏暂停；未配置 job store 时明确显示「任务队列未启用」，不伪造进度。
+- 任务详情 `/job/{id}`：状态、进度、逐条 item 的片段/节点/尝试/证据/错误；运行中 2 s 轮询、终态停止；404 显示「任务不存在或任务队列未启用」。
+- `node --test tests/web/logic.test.js`：11 passed（新增 `/job/:id` 路由与 item 状态文案）。
 - 离线与 XSS 门禁：`web/` 无外部 URL；`app.js`/`logic.js` 无 `innerHTML`/`document.write`/`eval(`。
 
 ### 7.3 未完成与已知限制
 
 - 人工清单（7.4）未执行；canvas 框与原图的肉眼重合度、1280×800 布局仍需演示机确认。
 - 真实 10 组批次仍被 S-001 阻塞；当前用合成候选 + TestClient 走通接口与页面外壳。
-- 任务列表已轮询 jobs 的进度/状态；尚无任务详情页与逐条 item 视图，失败原因需走 API。
+- 任务详情页已展示逐条 item 的状态/尝试/错误；真实工具耗时下的「执行中/可能已执行」文案仍待实测。
+- 门禁快照：`242 passed`、web `11 passed`、`model-load` 跳过。
 - `vlm` 响应只有 `status`；分类/置信度/描述等字段待 004 元数据进库，页面不猜测。
 - 复核成功后重新拉取详情局部重绘，不做整页刷新；版本号与历史由服务端返回。
 

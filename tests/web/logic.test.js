@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 
 const L = require("../../web/logic.js");
 
-test("parseRoute maps the four pages", () => {
+test("parseRoute maps the four pages and the job drill-down", () => {
   assert.deepEqual(L.parseRoute("/"), { name: "batches", params: {} });
   assert.deepEqual(L.parseRoute("/batch/B1"), {
     name: "report",
@@ -18,6 +18,10 @@ test("parseRoute maps the four pages", () => {
   assert.deepEqual(L.parseRoute("/alarm/AL-c1"), {
     name: "alarm",
     params: { alarm_id: "AL-c1" },
+  });
+  assert.deepEqual(L.parseRoute("/job/J-1"), {
+    name: "job",
+    params: { job_id: "J-1" },
   });
   assert.equal(L.parseRoute("/nope").name, "not-found");
 });
@@ -66,6 +70,14 @@ test("job status labels cover every status", () => {
     ["排队", "执行中", "完成", "部分失败", "失败"]
   );
   assert.equal(L.jobStatusLabel("odd"), "odd");
+});
+
+test("item status labels cover every status", () => {
+  assert.deepEqual(
+    ["pending", "ok", "degraded", "skipped", "failed"].map(L.itemStatusLabel),
+    ["待执行", "成功", "降级", "跳过", "失败"]
+  );
+  assert.equal(L.itemStatusLabel("odd"), "odd");
 });
 
 test("counts always render four rows without inventing values", () => {

@@ -350,7 +350,7 @@ def test_review_history_routes_unknown_ids_are_404(tmp_path: Path) -> None:
 def test_static_shell_serves_history_routes(tmp_path: Path) -> None:
     client, _ = _seeded_client(tmp_path)
 
-    for path in ("/", "/batch/B1", "/batch/B1/reviews", "/alarm/AL-c1"):
+    for path in ("/", "/batch/B1", "/batch/B1/reviews", "/alarm/AL-c1", "/job/J-1"):
         response = client.get(path)
         assert response.status_code == 200, path
         assert response.headers["content-type"].startswith("text/html")
@@ -427,7 +427,7 @@ def test_synthetic_flow_from_list_to_review_record(tmp_path: Path) -> None:
     assert image.status_code == 200
     assert image.headers["content-type"] == "image/png"
 
-    for page in ("/batch/B1", "/batch/B1/reviews", "/alarm/AL-c1"):
+    for page in ("/batch/B1", "/batch/B1/reviews", "/alarm/AL-c1", "/job/J-1"):
         response = client.get(page)
         assert response.status_code == 200
         assert "NightLens" in response.text
