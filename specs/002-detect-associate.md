@@ -1,6 +1,6 @@
 # 002 双源检测与跨源关联
 
-- 状态：进行中
+- 状态：进行中（检测后端协议与不可用入口已定；YOLOX 权重/推理待 S-001）
 - 需求映射：`NL-04` / `NL-05`（覆盖到「候选表」，不含复核、定级）
 - 依赖：001（融合图与 `pairs.jsonl`）、D-006（双源独立性）
 - 本切片不引入的新对象：`alarm`、`level`
@@ -69,9 +69,13 @@
 ### 3.2 接口
 
 ```python
-detect(image_path: Path, source: Literal["vi","ir","fused"], thr: float) -> list[Box]
+detect(image_path: Path, source: Literal["vi","ir","fused"], thr: float,
+       *, detector: Detector | None = None) -> list[Box]
 associate(vi_boxes: list[Box], ir_boxes: list[Box], fused_boxes: list[Box]) -> list[Candidate]
 ```
+
+`detector` 仅用于测试或显式注入后端；默认 `make_detector("yolox")` 当前 `available=False`，
+`detect()` 抛 `DetectorUnavailable`，不回退到其他模型。IR 读图统一走 `load_for_detection()`。
 
 产物：`<out>/candidates.jsonl`，一行一个候选。
 
@@ -115,19 +119,22 @@ associate(vi_boxes: list[Box], ir_boxes: list[Box], fused_boxes: list[Box]) -> l
 ### 7.1 命令
 
 ```
-（待填）
+.venv/bin/pytest -q tests/test_detect.py
+bash scripts/check.sh
 ```
 
 ### 7.2 结果
 
 ```
-（待填：候选数、双源/单源比例、耗时）
+test_detect: 13 passed
+check.sh: tests 270 passed, ruff 0, mypy 0, web 11, model-load skipped (S-001)
+candidates.jsonl: 未产出（YOLOX 权重/推理未接入）
 ```
 
 ### 7.3 未完成与已知限制
 
 - 校准未做，阈值是默认值 → 所有等级结论在此阶段只能算实验。
-- `detect()` 未开始：依赖 YOLOX 权重与 S-003 许可结论。
+- `detect()` 的封装、源路由、阈值校验与 IR 读图已实现并覆盖单测；YOLOX 权重/推理仍未接入（S-001），默认入口显式 `DetectorUnavailable`，未用其他模型冒充。
 - `associate()` 尚未接入 001 的 `pairs.jsonl`。
 
 ### 7.4 分任务证据
@@ -138,4 +145,6 @@ associate(vi_boxes: list[Box], ir_boxes: list[Box], fused_boxes: list[Box]) -> l
 | 7 全量门禁 | `bash scripts/check.sh` | tests 25 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 | 8 `associate()` | `.venv/bin/pytest -q tests/test_associate.py` | 9 passed；红：`ModuleNotFoundError: No module named 'nightlens.associate'` |
 | 8 全量门禁 | `bash scripts/check.sh` | tests 34 passed，ruff 0，mypy 0 |
+| 6 `detect()` 封装与不可用入口 | `.venv/bin/pytest -q tests/test_detect.py` | 13 passed；红：`ModuleNotFoundError: No module named 'nightlens.detect'`；源/阈值校验、确定性注入、YOLOX 显式不可用、IR 复制预处理与伪彩拒绝、坏文件报错 |
+| 6 全量门禁 | `bash scripts/check.sh` | tests 270 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
 
