@@ -1,6 +1,6 @@
 # 002 双源检测与跨源关联
 
-- 状态：进行中（YOLOX 真实推理已接入并在 Mac CPU 上跑通 10 组；演示机性能、阈值校准与 IR 召回待 S-001/B1）
+- 状态：进行中（YOLOX 真实推理已接入；70 张 LLVIP 测试子集已用 COCO 标注做 IoU 0.5 复算，候选 P 0.911 / R 0.694，非官方 benchmark；演示机性能与阈值校准待 S-001/B1）
 - 需求映射：`NL-04` / `NL-05`（覆盖到「候选表」，不含复核、定级）
 - 依赖：001（融合图与 `pairs.jsonl`）、D-006（双源独立性）、D-014（检测后端可插拔）
 - 本切片不引入的新对象：`alarm`、`level`
@@ -121,7 +121,7 @@ CLI 额外接受 `--weights` 与 `--device {cpu,cuda}`，默认权重相对仓�
 
 - 决策：D-006（双源独立）、D-007（只信演示机数字）、D-014（检测后端可插拔）、D-015（YOLOX vendored/离线/仅跑通）。
 - 风险：**两路分数不可比**。VI 与 IR 的置信度分布不同，`thr` 不能共用；校准未做之前，任何「一致性」结论都只能算实验。
-- 风险：YOLOX 在 LLVIP 红外图上的召回未验证；由 B1 对照实验关闭。当前 IR 输入为单通道复制三通道，未针对红外微调。
+- 风险：YOLOX 在 LLVIP 红外图上的召回已做 B1 初步复算（70 张，候选 R 0.694），但样本只是镜像里可得的 70 张测试图，不是官方全量协议；远小目标仍漏检。当前 IR 输入为单通道复制三通道，未针对红外微调。
 - 风险：依赖 vendored 代码与权重 hash；升级版本时必须同步 `SOURCE_COMMIT`、权重 sha256 和 COCO 类别顺序。
 
 ## 6. 实施计划
@@ -162,13 +162,29 @@ derived.fused: true ×36 / false ×14；calibrated=false（未校准）
 003 胶水 smoke: 50 候选 → to_grade_candidate()/grade()（无 VLM）= mid 31 / pending 19
 ```
 
-Mac CPU 只验证真实闭环；**不记录、不引用耗时/显存/召回性能结论**（D-015，等 S-001/B1）。
+Mac CPU 只验证真实闭环；耗时/显存不作演示机结论（D-007）。检测精度与机器无关，B1 首次复算如下（**不是官方 benchmark**）：
+
+```
+数据：Hugging Face 镜像 jhakrraman/LLVIP 的 70 张 test 图；标注用 jsonhash/LLVIP 的
+      coco_annotations.7z（第三方转换件）；只评 person，greedy 1:1 match，IoU 0.5。
+GT person 框：147
+单路：vi   TP 47 / FP 1  / FN 100 → P 0.979 / R 0.320
+      ir   TP 97 / FP 8  / FN  50 → P 0.924 / R 0.660
+      fused TP 85 / FP 3 / FN  62 → P 0.966 / R 0.578（classical 融合）
+      任一路命中：108/147 = 0.735
+候选（VI+IR 关联后）：112 个人候选，TP 102 / FP 10 / FN 45 → P 0.911 / R 0.694
+TarDAL 融合图：TP 55 / FP 5 / FN 92 → P 0.917 / R 0.374；候选集合不变
+阈值扫描（IR 0.30 → 0.20）：P 0.911→0.874，R 0.694→0.707；继续降阈值不再明显提升
+```
+
+结论：当前召回主要来自 IR 单路；降低阈值换不到多少召回，漏检集中在远小/遮挡目标。融合路目前只回填 `derived`，不参与候选生成，因此 classical/TarDAL 融合质量都不会改变候选召回。
 
 ### 7.3 未完成与已知限制
 
 - 校准未做，阈值是默认值 → 所有等级结论在此阶段只能算实验；`load_calibration()` 已能读文件并只在显式 `"calibrated": true` 时标记已校准。
 - YOLOX 已真实接入：vendored 官方实现 + 离线权重，缺失运行时/权重时仍显式 `DetectorUnavailable`，不回退其他模型（D-015）。
-- IR 单路候选占 23/50，双源仅 9/50；这是未校准阈值与 COCO 模型在红外图上的表现，不能当作召回结论。
+- IR 单路候选占 23/50，双源仅 9/50；这是未校准阈值与 COCO 模型在红外图上的表现。70 张子集复算显示 VI 召回 0.320、IR 0.660，候选层 0.694，说明当前价值主要在 IR 单路。
+- B1 的 70 张图不是随机样本，而是第三方镜像里可下载的 70 张 test 图；标注也是第三方 COCO 转换件。可以用来说明趋势和量级，不能写成官方测试集指标；正式材料若要引用，需换官方全量标注重跑一次。
 - 性能、显存与演示机一致性仍待 S-001；性能项仍未验证。
 - 真实 003 端到端目前只做了库级胶水 smoke，未跑 VLM、未做人工复核。
 
@@ -188,6 +204,7 @@ Mac CPU 只验证真实闭环；**不记录、不引用耗时/显存/召回性�
 | 9 真实 pairs 不可用路径 | `.venv/bin/python -m nightlens.candidates --pairs .../out-final-night/pairs.jsonl --out .../cand-out` | exit 3、`detector_unavailable`、未创建输出目录；不拿测试替身冒充生产候选 |
 | 9 全量门禁 | `bash scripts/check.sh` | tests 298 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
 | 6 真实 YOLOX 推理 | `.venv/bin/pytest -q tests/test_detect.py` | 16 passed；红：`ImportError: DEFAULT_YOLOX_WEIGHTS`；letterbox 114/比例、COCO 顺序、缺权重显式不可用、真实权重空图两次均为 `[]` |
+| B1 检测精度复算 | `.venv/bin/python -m nightlens.candidates` + `score.py`（70 张、COCO 标注） | 候选 P 0.911 / R 0.694（147 GT，IoU 0.5）；单路 VI R 0.320、IR R 0.660、classical fused R 0.578；任一路命中 0.735；TarDAL fused R 0.374；阈值扫描不解决远小目标漏检 |
 | 6 全量门禁 | `bash scripts/check.sh` | tests 302 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
 | 9 真实 10 组候选 | `.venv/bin/python -m nightlens.candidates --pairs .../out-final-night/pairs.jsonl --out .../candidates-yolox --weights weights/v1/yolox_s.pth --device cpu --calibration .../calibration.json` | exit 0，10 组 → 50 候选（单源 41 / 双源 9），未校准；Mac CPU 仅跑通 |
 | 9 确定性 | 同命令连跑 3 次 + `shasum -a 256` | 三次 `candidates.jsonl` hash 一致（`ab6958a9…`） |

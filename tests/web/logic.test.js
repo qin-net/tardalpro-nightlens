@@ -4,6 +4,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const L = require("../../web/logic.js");
+const fs = require("node:fs");
+const path = require("node:path");
 
 test("parseRoute maps the four pages and the job drill-down", () => {
   assert.deepEqual(L.parseRoute("/"), { name: "batches", params: {} });
@@ -44,16 +46,28 @@ test("level labels and classes cover every level", () => {
 test("reason codes keep their rule number", () => {
   assert.deepEqual(L.reasonLabel("double_source_confirmed"), {
     rule: "R2",
-    label: "双源命中且 VLM 确认",
+    label: "双源命中且已确认",
   });
   assert.deepEqual(L.reasonLabel("quality_degraded"), {
     rule: "R1",
     label: "配对质量降级，封顶待确认",
   });
+  assert.deepEqual(L.reasonLabel("vlm_denied"), {
+    rule: "R7",
+    label: "已否认，等级降一级",
+  });
   assert.deepEqual(L.reasonLabel("custom_code"), {
     rule: "—",
     label: "custom_code",
   });
+});
+
+test("hidden error bar is actually hidden by CSS", () => {
+  const css = fs.readFileSync(
+    path.join(__dirname, "../../web/style.css"),
+    "utf8"
+  );
+  assert.match(css, /\.error-bar\[hidden\]\s*\{[^}]*display:\s*none/);
 });
 
 test("vlm states use three distinct texts", () => {

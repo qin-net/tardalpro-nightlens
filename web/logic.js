@@ -10,12 +10,12 @@
   };
 
   const REASONS = {
-    double_source_confirmed: { rule: "R2", label: "双源命中且 VLM 确认" },
-    double_source_unreviewed: { rule: "R3", label: "双源命中，VLM 未确认" },
-    single_source_confirmed: { rule: "R4", label: "单源命中且 VLM 确认" },
+    double_source_confirmed: { rule: "R2", label: "双源命中且已确认" },
+    double_source_unreviewed: { rule: "R3", label: "双源命中，尚未确认" },
+    single_source_confirmed: { rule: "R4", label: "单源命中且已确认" },
     single_source_fused: { rule: "R5", label: "单源命中，存在融合派生" },
     single_source_unfused: { rule: "R6", label: "单源命中，无融合派生" },
-    vlm_denied: { rule: "R7", label: "VLM 否认，等级降一级" },
+    vlm_denied: { rule: "R7", label: "已否认，等级降一级" },
     quality_degraded: { rule: "R1", label: "配对质量降级，封顶待确认" },
   };
 

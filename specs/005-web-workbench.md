@@ -256,14 +256,17 @@ node --test tests/web/logic.test.js
 - 任务列表接 `GET /api/v1/jobs`：2 s 轮询、页面隐藏暂停；未配置 job store 时明确显示「任务队列未启用」，不伪造进度。
 - 任务详情 `/job/{id}`：状态、进度、逐条 item 的片段/节点/尝试/证据/错误；运行中 2 s 轮询、终态停止；404 显示「任务不存在或任务队列未启用」。
 - `node --test tests/web/logic.test.js`：11 passed（新增 `/job/:id` 路由与 item 状态文案）。
+- 浏览器无头验证（Chrome `--headless=new`，1440×1200，真实 10 组 SQLite）：`/`、`/batch/llvip10`、`/alarm/AL-llvip_190001-1` 均渲染成功，计数/队列/证据图/复核表单可见；复核提交后页面显示 `v2`、high 1 / mid 30，`v1` 仍为 high 0 / mid 31。
+- 无头验证发现并修复两个显示缺陷：`.error-bar` 的 `display:flex` 覆盖了 `[hidden]`，导致空错误条常驻；R2/R4/R7 文案把人工复核写成「VLM 确认/否认」，与「VLM 未运行」矛盾，改为中性的「已确认 / 尚未确认 / 已否认」。新增 `node --test` 用例锁住 `[hidden]` 规则与 R7 文案。
+- `node --test tests/web/logic.test.js`：12 passed（含隐藏错误条 CSS 回归）。
 - 离线与 XSS 门禁：`web/` 无外部 URL；`app.js`/`logic.js` 无 `innerHTML`/`document.write`/`eval(`。
 
 ### 7.3 未完成与已知限制
 
-- 人工清单（7.4）未执行；canvas 框与原图的肉眼重合度、1280×800 布局仍需演示机确认。
-- 真实 10 组批次已通过 `python -m nightlens.import_batch` 入 SQLite，并由 TestClient 验证列表/简报/详情/证据/复核；浏览器人工点击与视觉核对仍待演示机。
+- 人工清单（7.4）仍未签字；无头浏览器只验证了结构、渲染与提交后的版本变化，不能替代演示机上的人工视觉、触控与布局确认。
+- 真实 10 组批次已通过 `python -m nightlens.import_batch` 入 SQLite，并由 TestClient 与无头 Chrome 验证列表/简报/详情/证据/复核；人工点击与视觉核对仍待演示机。
 - 任务详情页已展示逐条 item 的状态/尝试/错误；真实工具耗时下的「执行中/可能已执行」文案仍待实测。
-- 门禁快照：`317 passed`、web `11 passed`、`model-load` 跳过。
+- 门禁快照：`320 passed`、web `12 passed`、`model-load` 通过。
 - `vlm` 响应只有 `status`；分类/置信度/描述等字段待 004 元数据进库，页面不猜测。
 - 复核成功后重新拉取详情局部重绘，不做整页刷新；版本号与历史由服务端返回。
 
