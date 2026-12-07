@@ -112,3 +112,42 @@ def test_thresholds_are_injectable(tmp_path: Path) -> None:
     assert strict.q_pair == "degraded"
     assert "too_dark_ir" in strict.reasons
     assert "too_dark_vi" in strict.reasons
+
+
+def test_night_profile_tolerates_dark_vi_and_low_cross_modal_peak(
+    tmp_path: Path,
+) -> None:
+    ir = _noise(seed=1)
+    vi = (ir * 0.05).astype(np.uint8)
+    ir_path, vi_path = _pair(tmp_path, ir, vi)
+
+    default = check_pair(ir_path, vi_path)
+    night = check_pair(ir_path, vi_path, QcThresholds.night())
+
+    assert "too_dark_vi" in default.reasons
+    assert "too_dark_vi" not in night.reasons
+    assert "misaligned" not in night.reasons
+    assert night.q_pair == "ok"
+
+
+def test_night_profile_still_flags_dark_ir(tmp_path: Path) -> None:
+    base = _noise()
+    dark = (base * 0.05).astype(np.uint8)
+    ir_path, vi_path = _pair(tmp_path, dark, base)
+
+    result = check_pair(ir_path, vi_path, QcThresholds.night())
+
+    assert "too_dark_ir" in result.reasons
+
+
+def test_night_profile_flags_gross_shift(tmp_path: Path) -> None:
+    base = _noise(size=256)
+    matrix = np.float32([[1, 0, 100], [0, 1, 100]])
+    shifted = cv2.warpAffine(
+        base, matrix, (256, 256), borderMode=cv2.BORDER_REPLICATE
+    )
+    ir_path, vi_path = _pair(tmp_path, base, shifted)
+
+    result = check_pair(ir_path, vi_path, QcThresholds.night())
+
+    assert "misaligned" in result.reasons

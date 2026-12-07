@@ -32,7 +32,7 @@ from nightlens.manifest import (
     build_manifest,
     collect_weights,
 )
-from nightlens.qc import QcThresholds, check_pair
+from nightlens.qc import QcThresholds, check_pair, qc_thresholds
 
 FuseFn = Callable[[Path, Path], np.ndarray]
 
@@ -116,6 +116,7 @@ def run_batch(
     fuse: FuseFn | None = None,
     backend: str = "classical",
     thresholds: QcThresholds | None = None,
+    qc_profile: str = "default",
     scan_only: bool = False,
     resume: bool = True,
     run_id: str | None = None,
@@ -123,6 +124,11 @@ def run_batch(
     alpha: float = ALPHA,
 ) -> BatchOutcome:
     started = time.perf_counter()
+    if thresholds is None:
+        thresholds = qc_thresholds(qc_profile)
+        qc_profile_name = qc_profile
+    else:
+        qc_profile_name = "custom"
     scan = scan_pairs(input_dir)
     if not scan.pairs:
         return BatchOutcome(2, "empty", "未找到可配对文件")
@@ -219,6 +225,7 @@ def run_batch(
         weights=weights,
         alpha=alpha,
         fusion=fusion_name,
+        qc_profile=qc_profile_name,
         status=status,
         tool_ver=tool_ver,
         duration_s=round(time.perf_counter() - started, 4),
@@ -252,6 +259,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="融合后端；tardal 为正式算法入口，尚未接入运行时",
     )
     parser.add_argument("--scan-only", action="store_true")
+    parser.add_argument(
+        "--qc-profile",
+        choices=("default", "night"),
+        default="default",
+        help="质检阈值档位；night 放宽夜间可见光亮度与跨模态相位峰",
+    )
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument("--alpha", type=float, default=ALPHA)
     parser.add_argument("--tool-ver", default="")
@@ -263,6 +276,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         weights_dir=args.weights,
         backend=args.backend,
         scan_only=args.scan_only,
+        qc_profile=args.qc_profile,
         resume=not args.no_resume,
         alpha=args.alpha,
         tool_ver=args.tool_ver,

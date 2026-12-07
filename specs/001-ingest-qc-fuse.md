@@ -1,8 +1,8 @@
 # 001 批次接入、质检与融合
 
-- 状态：进行中
+- 状态：进行中（classical 全链路与真实 LLVIP 10 组已跑通；TarDAL/演示机待 S-001）
 - 需求映射：`NL-01` / `NL-02` / `NL-03`（覆盖到「一批图 → 质检结论 + 融合图 + 证据落盘」，不含检测）
-- 依赖：S-001（TarDAL 运行时）、D-002（权重离线）、D-007（演示机）、D-008（输入为配对图）、D-012（经典融合默认、TarDAL 留入口）
+- 依赖：S-001（TarDAL 运行时）、D-002（权重离线）、D-007（演示机）、D-008（输入为配对图）、D-012（经典融合默认、TarDAL 留入口）、D-013（夜间质检档位）
 - 本切片不引入的新对象：`candidate`、`alarm`、`level`
 
 ## 1. 问题、目标、范围
@@ -55,6 +55,7 @@ P0 只在演示机本机运行，没有账号体系。HTTP 服务（003 起）�
 - 单文件上限沿用现有 16 MB，超限报 `file_too_large` 而不是 500；
 - 同一目录重复运行：产物路径按内容哈希去重，manifest 追加 `run_id`，不覆盖旧 run；
 - 两路尺寸不一致：`q_pair=reject`，不自动缩放（现有 `app.py` 会自动 resize，这会掩盖配准错误，本切片改为拒绝）；
+- 夜间场景：显式 `--qc-profile night`，VI 亮度下限 1、VI/IR 清晰度下限 5、跨模态相位峰不作否决、位移粗检 64 px；默认档位不变，manifest 记录所用档位（D-013）；
 - 时区、时间戳解析：只用于排序，不参与判定。
 
 ## 3. 数据与接口
@@ -76,13 +77,14 @@ P0 只有 CLI，无 HTTP：
 python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 # 默认 --backend classical，不需要权重，断网可跑
 # 正式算法入口：--backend tardal --weights weights/v1（当前未接入，退出 3）
+# 夜间真实数据：--qc-profile night（默认 default，不自动切换，见 D-013）
 # 默认不发起任何网络请求；TarDAL 权重必须本地预置（D-002）
 ```
 
 输出：
 
 ```
-<out>/manifest.json      # run 历史：runs[]（fusion、版本、权重哈希、alpha、耗时、状态）
+<out>/manifest.json      # run 历史：runs[]（fusion、qc_profile、版本、权重哈希、alpha、耗时、状态）
 <out>/pairs.jsonl        # 逐组：q_pair、metrics、reasons、fusion、evidence_id
 <out>/evidence/<sha>.png # 融合图
 ```
@@ -101,6 +103,8 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 - Given 10 组合法配对图，When 跑一次 CLI，Then 生成 10 张融合图 + `pairs.jsonl` 10 行 + `manifest.json`，退出码 0。
 - Given 没有权重目录、未加 `--backend`，When 跑完整模式，Then 使用 `classical-laplacian` 融合，`fusion` 字段写入逐组记录与 manifest，退出码 0。
 - Given `--backend tardal` 且运行时未接入，When 跑批，Then 退出码 3、`model_unavailable`，不生成半批产物，不静默回退经典。
+- Given 夜间配对（VI 亮度约 5、IR 正常），When 用 `--qc-profile night`，Then 不再因 VI 暗或跨模态相位峰低而 `degraded`；默认档位仍会标 `too_dark_vi`。
+- Given 位移 100 px 的配对，When 用 night 档，Then 仍标 `misaligned`。
 - Given 某一组缺 `_vi`，When 跑批，Then 该组进 `rejected[reason=missing_vi]`，其余组正常完成，退出码 1、状态 `partial`。
 - Given 两路尺寸不一致，When 质检，Then `q_pair=reject`，不进入融合，理由写进 `pairs.jsonl`。
 - Given 非图片文件改名成 `.png`，When 质检，Then 报 `decode_failed`，不抛 500。
@@ -110,8 +114,9 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 
 ## 5. 技术决策与风险
 
-- 决策：D-001（GPL）、D-002（权重离线）、D-007（演示机）、D-008（配对图入口）、D-012（经典融合默认、TarDAL 入口）。
+- 决策：D-001（GPL）、D-002（权重离线）、D-007（演示机）、D-008（配对图入口）、D-012（经典融合默认、TarDAL 入口）、D-013（夜间质检档位）。
 - 风险：**GPL-3.0** 只作用于 TarDAL 路径；classical 路径无 GPL 依赖，但材料不得再宣称使用了 TarDAL。
+- 风险：night 档位只由 10 组 LLVIP 校准，64 px 与 1.0/5.0 可能仍误判；扩大样本前不再放宽，manifest 保留 `qc_profile` 供追溯。
 - 风险：`alpha=0.8` 在经典融合里是顶层可见光权重，没有消融，材料里不能当创新点讲。
 - 风险：现有 `app.py` 在尺寸不一致时静默 resize，会掩盖错位。本切片改为拒绝——这会改变现有前端行为，需在 003 说明。
 - 未验证假设：演示机单对耗时、显存峰值、5 次运行的一致性；均由 S-001 关闭。
@@ -133,22 +138,30 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 ### 7.1 命令
 
 ```
-（待填）
+# 10 组真实 LLVIP 配对图，classical 融合，Mac 本机（无 GPU）
+.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in \
+  --out /tmp/nightlens-llvip10/out-final-default
+.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in \
+  --out /tmp/nightlens-llvip10/out-final-night --qc-profile night
 ```
 
 ### 7.2 结果
 
 ```
-（待填：组数、耗时中位数、显存、sha256 是否一致）
+default: status=done  counts ok=0  degraded=10 reject=0  fused=10 evidence=10  0.5525 s
+night:   status=done  counts ok=9  degraded=1  reject=0  fused=10 evidence=10  0.5354 s
+night 唯一 degraded：llvip_190302 reasons=["misaligned"]（位移粗检）
+四次运行（default/night × 2）evidence 哈希集合一致：fc4ec6333f2adb90
 ```
 
 ### 7.3 未完成与已知限制
 
-- 演示机未定，S-001 未跑 → TarDAL 路径与性能数字空缺。
+- 演示机未定，S-001 未跑 → TarDAL 路径与性能数字空缺；7.2 的耗时是 Mac CPU 上 classical 的数字，不能当演示机性能。
 - 经典 Laplacian 融合已实现并覆盖单测；TarDAL 正式后端只有入口，`available=False`，`--backend tardal` 退出 3。
-- 10 组真实 LLVIP 跑批仍缺数据/演示机；当前用合成配对验证 full 模式、证据落盘与 manifest。
+- 10 组真实 LLVIP 已在 Mac 上跑通（classical、`--qc-profile night`）：9 `ok` + 1 `degraded`（190302 位移粗检保留），10/10 融合与证据落盘；默认档位 10/10 `degraded`，原因是夜间低照度与异源相位峰，见 D-013。
+- night 档位的 64 px 与 1.0/5.0 仅由这 10 组校准，样本扩大前不再放宽；默认档位不做自动切换。
 - 扫描已覆盖单文件 16 MB 上限、配对原因码、断点续跑与原子 manifest。
-- 经典融合确定性由 `tests/test_fuse.py` 与 `scripts/check_fusion_offline.py` 覆盖；跨机器一致性仍未验证。
+- 经典融合确定性由 `tests/test_fuse.py`、本次四次真实跑批的哈希一致性与 `scripts/check_fusion_offline.py` 覆盖；跨机器一致性仍未验证。
 
 ### 7.4 分任务证据
 
@@ -170,4 +183,8 @@ python -m nightlens.batch --input data/samples/B --out data/runs/2026-11-21-B
 | 3 batch/manifest 接入 | `.venv/bin/pytest -q tests/test_batch.py tests/test_manifest.py` | 12 + 8 passed；默认 classical 无需权重、`fusion` 写逐组与 manifest、`--backend tardal` 退出 3 |
 | 3 全量门禁 | `bash scripts/check.sh` | tests 253 passed + `fusion-offline` 输出 `sha256:8460635bbdd41cfe`，ruff 0，mypy 0 |
 | 3/4 合成 10 组 full 模式 | `python -m nightlens.batch --input <tmp>/in --out <tmp>/out` | `done`；10/10 fused，10 张 evidence，逐组与 manifest 的 `fusion=classical-laplacian`，`weights=[]`；质检 `ok=1/degraded=9`（随机图），LLVIP 真实 10 组仍待 S-001 |
+| 2/3 夜间质检档位 | `.venv/bin/pytest -q tests/test_qc.py tests/test_batch.py tests/test_manifest.py` | 32 passed；红：`QcThresholds.night` 与 `--qc-profile` 不存在；night 容忍暗 VI、低跨模态峰，仍拒暗 IR 与 100 px 位移；manifest 记 `qc_profile` |
+| 5 真实 LLVIP 10 组（default） | `.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in --out .../out-final-default` | `done`；`ok=0/degraded=10`，10/10 fused，10 evidence，0.5525 s；四类原因全部命中（夜图正常特征，见 D-013） |
+| 5 真实 LLVIP 10 组（night） | `.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in --out .../out-final-night --qc-profile night` | `done`；`ok=9/degraded=1`（llvip_190302 `misaligned`），10/10 fused，10 evidence，0.5354 s；`fusion=classical-laplacian`、`qc_profile=night` |
+| 5 真实跑批确定性 | 对比 default/night 各跑两次的 evidence sha256 集合 | 四次一致：`fc4ec6333f2adb90` |
 

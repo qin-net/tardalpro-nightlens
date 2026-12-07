@@ -7,10 +7,10 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 001-ingest-qc-fuse（经典融合已通，TarDAL 与 10 组真实跑批待 S-001） |
-| 下一个 | #5 LLVIP 10 组真实跑批（需样本/演示机）；TarDAL 正式后端仍需 S-001 |
-| 状态 | classical 融合与 full 模式已绿；外部实验阻塞 |
-| 阻塞 | 001 #5、002 任务 6/9、003 任务 14、004 任务 17 依赖 S-001/演示机；004 任务 18 依赖 S-002；005 人工清单需演示机 |
+| 当前切片 | 001-ingest-qc-fuse（classical 全链路 + 真实 LLVIP 10 组已通；TarDAL 与演示机性能待 S-001） |
+| 下一个 | 002 检测接入；`detect()` 与端到端 10 组受权重/S-001 阻塞，先补可离线验证的入口与契约 |
+| 状态 | 001 classical 路径已绿并落真实证据；外部实验阻塞 |
+| 阻塞 | 001 TarDAL/演示机性能、002 任务 6/9、003 任务 14、004 任务 17 依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
 
 ## 队列
 
@@ -20,7 +20,7 @@
 | 2 | 001 | 质检四函数 + 合成图单测 | 1 |
 | 3 | 001 | `fuse()`：默认 classical Laplacian；TarDAL 正式入口（部分完成） | 无（TarDAL 需 S-001） |
 | 4 | 001 | CLI + `pairs.jsonl` + 断点续跑 | 2、3 |
-| 5 | 001 | LLVIP 10 组跑通 + 第一份 manifest | 4、样本/演示机 |
+| 5 | 001 | LLVIP 10 组跑通 + 第一份 manifest | 完成（2026-12-07，classical + night 档） |
 | 6 | 002 | `detect()` 封装 + 一致性单测 | 001 可用 |
 | 7 | 002 | 红外预处理固定 + 断言 | 6 |
 | 8 | 002 | `associate()` + 三个合成用例 | 6 |
@@ -91,8 +91,9 @@
 - 006 收尾：API 入口创建 `JobStore` 并 `Worker.start()`，生产服务崩溃遗留 running job 先回 queued；门禁 242 passed。
 - 005 补充：`/job/{id}` 任务详情页，展示逐条 item 状态/尝试/证据/错误，运行中 2 s 轮询、终态停止（node 11 passed，门禁 242 passed）。
 - 001 / 任务 3（经典部分）：`FusionBackend` + `classical-laplacian` 默认后端，无权重/GPU/网络；TarDAL 入口 `available=False`，`--backend tardal` 显式退出 3；`fusion` 写逐组与 manifest（fuse 7 + batch 12 + manifest 8 passed，门禁 253 + `fusion-offline`；合成 10 组 full 模式 `done`，10/10 fused）。
+- 001 / 任务 2–5（夜间档与真实数据）：`--qc-profile night` + `QcThresholds.night`，manifest 记 `qc_profile`（D-013；qc 11 + batch 13 + manifest 8 passed，门禁 257）；真实 LLVIP 10 组 default 10/10 degraded、night `ok=9/degraded=1`，10/10 fused，四次运行证据哈希一致（见 001 规格 7.2/7.4）。
 
 ## 上次更新
 
-2026-12-07：按用户决定先走经典融合并保留正式算法入口。新增 `nightlens/fuse.py`、D-012；batch 默认 classical、TarDAL 显式不可用；门禁 253 passed + `fusion-offline` sha256 `8460635bbdd41cfe`，`model-load` 仍因 TarDAL/S-001 跳过。下一步卡在 10 组真实样本与演示机。
+2026-12-07：完成 001 夜间质检档位与真实 LLVIP 10 组。新增 `--qc-profile night`（D-013）、manifest `qc_profile`；default 10/10 degraded，night 9 ok + 1 degraded（190302 misaligned），10/10 fused、证据哈希四次一致。门禁 257 passed + `fusion-offline` sha256 `8460635bbdd41cfe`、web 11，`model-load` 仍因 TarDAL/S-001 跳过。下一阶段先做 002 可离线验证的检测入口与契约，真实 `detect()`/端到端仍待权重。
 

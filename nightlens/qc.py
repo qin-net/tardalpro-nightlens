@@ -15,9 +15,34 @@ QPair = Literal["ok", "degraded", "reject"]
 @dataclass(frozen=True)
 class QcThresholds:
     min_brightness: float = 20.0
+    min_brightness_vi: float | None = None
     min_sharpness: float = 30.0
+    min_sharpness_vi: float | None = None
     min_phase_peak: float = 0.2
     max_shift_px: float = 8.0
+
+    @classmethod
+    def night(cls) -> QcThresholds:
+        """夜间场景：可见光本来就暗，跨模态相位峰不可靠。
+
+        只拦住 IR 过暗、整体糊、明显大位移；不把「夜间低照度」当缺陷。
+        """
+        return cls(
+            min_brightness=20.0,
+            min_brightness_vi=1.0,
+            min_sharpness=5.0,
+            min_sharpness_vi=5.0,
+            min_phase_peak=0.0,
+            max_shift_px=64.0,
+        )
+
+
+def qc_thresholds(profile: str) -> QcThresholds:
+    if profile == "default":
+        return QcThresholds()
+    if profile == "night":
+        return QcThresholds.night()
+    raise ValueError(f"unknown qc profile: {profile!r}")
 
 
 @dataclass(frozen=True)
@@ -95,13 +120,23 @@ def check_pair(
     metrics["phase_peak"] = peak
 
     reasons: list[str] = []
+    min_brightness_vi = (
+        th.min_brightness_vi
+        if th.min_brightness_vi is not None
+        else th.min_brightness
+    )
+    min_sharpness_vi = (
+        th.min_sharpness_vi
+        if th.min_sharpness_vi is not None
+        else th.min_sharpness
+    )
     if metrics["brightness_ir"] < th.min_brightness:
         reasons.append("too_dark_ir")
-    if metrics["brightness_vi"] < th.min_brightness:
+    if metrics["brightness_vi"] < min_brightness_vi:
         reasons.append("too_dark_vi")
     if metrics["sharpness_ir"] < th.min_sharpness:
         reasons.append("too_blurry_ir")
-    if metrics["sharpness_vi"] < th.min_sharpness:
+    if metrics["sharpness_vi"] < min_sharpness_vi:
         reasons.append("too_blurry_vi")
     if peak < th.min_phase_peak or max(abs(dx), abs(dy)) > th.max_shift_px:
         reasons.append("misaligned")

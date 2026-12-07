@@ -234,3 +234,28 @@ def test_cli_default_backend_runs_classical_fusion(tmp_path: Path) -> None:
     assert code == 0
     records = _records(tmp_path / "out" / "pairs.jsonl")
     assert records[0]["fused"] is True
+
+
+def test_night_qc_profile_is_opt_in(tmp_path: Path) -> None:
+    _image(tmp_path / "in", "camA_20261121T234000_ir.png")
+    dark_vi = np.full((64, 64, 3), 5, dtype=np.uint8)
+    cv2.imwrite(str(tmp_path / "in" / "camA_20261121T234000_vi.png"), dark_vi)
+
+    run_batch(tmp_path / "in", tmp_path / "out-default")
+    run_batch(
+        tmp_path / "in", tmp_path / "out-night", qc_profile="night"
+    )
+
+    default = _records(tmp_path / "out-default" / "pairs.jsonl")[0]
+    night = _records(tmp_path / "out-night" / "pairs.jsonl")[0]
+    assert "too_dark_vi" in default["reasons"]
+    assert "too_dark_vi" not in night["reasons"]
+
+    default_run = json.loads(
+        (tmp_path / "out-default" / "manifest.json").read_text()
+    )["runs"][0]
+    night_run = json.loads(
+        (tmp_path / "out-night" / "manifest.json").read_text()
+    )["runs"][0]
+    assert default_run["qc_profile"] == "default"
+    assert night_run["qc_profile"] == "night"
