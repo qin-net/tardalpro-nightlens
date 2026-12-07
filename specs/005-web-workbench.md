@@ -1,6 +1,6 @@
 # 005 Web 工作台
 
-- 状态：**进行中**（自动化验收通过；人工清单与真实批次待补）
+- 状态：**进行中**（自动化验收通过；真实 10 组批次已入 SQLite 并经 API 复核；人工视觉清单待签字）
 - 需求映射：`NL-14`（四页闭环）；引用 `NL-10`、`NL-11`、`NL-12` 的产物
 - 依赖：003（实体与已定型接口）、D-004、D-007、D-011
 - 本切片新增对象：`evidence.kind` 分组（仅响应字段，不改表）
@@ -158,6 +158,26 @@
 
 **明确拒绝**：给 evidence 路由加 `?kind=` 参数。id 是内容寻址的，加参数等于让前端猜语义；语义应由候选详情给出。
 
+### 3.3.1 批次导入（CLI，不走上传接口）
+
+003 的离线产物通过独立命令登记进 SQLite，不新增 HTTP 上传接口（D-008）：
+
+```
+python -m nightlens.import_batch \
+  --pairs /tmp/nightlens-llvip10/out-final-night/pairs.jsonl \
+  --candidates /tmp/nightlens-llvip10/candidates-yolox/candidates.jsonl \
+  --evidence-dir /tmp/nightlens-llvip10/report-yolox/evidence \
+  --state /tmp/nightlens-llvip10/state.db \
+  --batch-id llvip-night-10 --budget 20
+```
+
+- 只登记已有候选与证据；证据文件缺失、图片缺失、候选 JSON 非法时退出 1，且不建半批；
+- 批次已存在时退出 1（`batch_exists`），不覆盖既有复核；
+- 写入 `CandidateRecord` 的 `support_meta`（框/分数/类别）与 `evidence_meta`（vi/ir），
+  再调 `BatchStore.grade()` 生成 `v1` 简报；
+- 服务启动时用同一批次号挂证据目录：
+  `python -m nightlens.api --state ... --batch-root llvip-night-10=.../report-yolox/evidence`。
+
 ### 3.4 前端技术栈
 
 静态文件放 `web/`，由 FastAPI 同源挂载（`/static`）与 SPA 壳（其余非 API 路径）：
@@ -219,11 +239,15 @@ tests/web/logic.test.js   # node --test
 ```bash
 bash scripts/check.sh
 node --test tests/web/logic.test.js
+.venv/bin/pytest -q tests/test_import_batch.py
 ```
 
 ### 7.2 结果
 
-- `bash scripts/check.sh`：`310 passed`，ruff 0，mypy 0，`web` 11 passed，`model-load` 因 S-001 跳过，退出 0。
+- `bash scripts/check.sh`：`317 passed`，ruff 0，mypy 0，`web` 11 passed，`model-load` 因 S-001 跳过，退出 0。
+- `tests/test_import_batch.py`：7 passed；红：`ModuleNotFoundError: No module named 'nightlens.import_batch'`。覆盖真实产物登记、API 读取、证据缺失不建半批、重复批次不覆盖、拒绝对不入库、缺文件退出 2、CLI。
+- 真实 10 组导入：50 候选写入 SQLite（`llvip-night-10`），批次列表计数 mid 31 / pending 19，`versions=[1]`。
+- 真实 API：简报队列 20 条；告警详情含 VI/IR 框与类别；VI 证据 76,552 B、IR 证据 112,415 B 均 200 `image/png`；确认一条后 `report_version=2`、该条 `mid → high`、计数 high 1 / mid 30。
 - `tests/test_store.py`：批次列表/告警详情/复核历史用例通过；红：`AttributeError: 'BatchStore' object has no attribute 'list_batches'`。
 - `tests/test_api.py`：`/batches`、`/batches/{id}/alarms/{id}`、`/alarms/{id}`、`/alarms/{id}/reviews`、`/batches/{id}/reviews`、`report.md` 通过；红：新路由 404 `Not Found`。
 - 静态壳用例：`/`、`/batch/B1`、`/batch/B1/reviews`、`/alarm/AL-c1` 均 200 HTML；`/static/app.js` 200；`/api/v1/batches/B1/report` 仍返回 JSON 404；红：`web/ 静态壳必须存在`。
@@ -237,13 +261,15 @@ node --test tests/web/logic.test.js
 ### 7.3 未完成与已知限制
 
 - 人工清单（7.4）未执行；canvas 框与原图的肉眼重合度、1280×800 布局仍需演示机确认。
-- 真实 10 组批次仍被 S-001 阻塞；当前用合成候选 + TestClient 走通接口与页面外壳。
+- 真实 10 组批次已通过 `python -m nightlens.import_batch` 入 SQLite，并由 TestClient 验证列表/简报/详情/证据/复核；浏览器人工点击与视觉核对仍待演示机。
 - 任务详情页已展示逐条 item 的状态/尝试/错误；真实工具耗时下的「执行中/可能已执行」文案仍待实测。
-- 门禁快照：`310 passed`、web `11 passed`、`model-load` 跳过。
+- 门禁快照：`317 passed`、web `11 passed`、`model-load` 跳过。
 - `vlm` 响应只有 `status`；分类/置信度/描述等字段待 004 元数据进库，页面不猜测。
 - 复核成功后重新拉取详情局部重绘，不做整页刷新；版本号与历史由服务端返回。
 
 ### 7.4 人工清单（D 同学签字）
+
+第 2/3/7/8 项的接口级证据已由真实 10 组批次覆盖（见 7.2），仍需在浏览器/演示机上人工勾选；视觉与布局项必须以肉眼为准。
 
 | # | 步骤 | 通过 |
 |---|---|---|

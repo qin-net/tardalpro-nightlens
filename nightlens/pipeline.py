@@ -65,7 +65,7 @@ class ReportOutcome:
     counts: dict[str, int] = field(default_factory=dict)
 
 
-def _load_pairs(path: Path) -> list[dict[str, Any]]:
+def load_pairs(path: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
@@ -123,7 +123,7 @@ def _hit(raw: Any, number: int, source: str) -> SupportHit:
     return SupportHit(box=(x1, y1, x2, y2), score=float(score), cls=cls)
 
 
-def _load_candidates(path: Path) -> list[Candidate]:
+def load_candidates(path: Path) -> list[Candidate]:
     candidates: list[Candidate] = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
@@ -196,7 +196,7 @@ def _load_candidates(path: Path) -> list[Candidate]:
     return candidates
 
 
-def _box_area(candidate: Candidate) -> float:
+def candidate_box_area(candidate: Candidate) -> float:
     boxes = [hit.box for hit in candidate.support.values()]
     if not boxes:
         return 0.0
@@ -207,7 +207,7 @@ def _box_area(candidate: Candidate) -> float:
     return max(0.0, x2 - x1) * max(0.0, y2 - y1)
 
 
-def _manifest_ref(pairs_path: Path) -> str | None:
+def read_manifest_ref(pairs_path: Path) -> str | None:
     manifest = pairs_path.parent / "manifest.json"
     if not manifest.is_file():
         return None
@@ -240,8 +240,8 @@ def run_report(
         return ReportOutcome(2, f"未找到 candidates.jsonl: {candidates_path}")
 
     try:
-        pairs = _load_pairs(pairs_path)
-        candidates = _load_candidates(candidates_path)
+        pairs = load_pairs(pairs_path)
+        candidates = load_candidates(candidates_path)
     except ValueError as exc:
         return ReportOutcome(1, f"invalid_input: {exc}")
 
@@ -306,7 +306,7 @@ def run_report(
                 id=result.candidate_id,
                 level=result.level,
                 support=converted.support,
-                box_area=_box_area(candidate),
+                box_area=candidate_box_area(candidate),
                 ts=pair["ts"],
             )
         )
@@ -328,7 +328,7 @@ def run_report(
         batch_id=batch_id or pairs_path.parent.name,
         alarms=alarms,
         anomalies=tuple(anomalies),
-        manifest_ref=manifest_ref if manifest_ref is not None else _manifest_ref(pairs_path),
+        manifest_ref=manifest_ref if manifest_ref is not None else read_manifest_ref(pairs_path),
         normal_count=counts["normal"],
         negative_evidence=negative_evidence,
         counts_override=counts,

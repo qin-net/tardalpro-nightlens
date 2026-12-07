@@ -7,9 +7,9 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 003-grade-rank-report（真实 10 组无 VLM 自动链路已通；人工/VLM 复核待 S-002） |
+| 当前切片 | 005-web-workbench（真实 10 组批次已入 SQLite，列表/简报/详情/证据/复核经 API 验证；人工视觉清单待签字） |
 | 下一个 | 无未阻塞功能项；等 S-001（演示机/TarDAL/性能校准）、S-002（VLM 判别力）与 005 人工签字 |
-| 状态 | 不依赖外部实验/人工签字的队列已清空 |
+| 状态 | 自动化可完成的队列已清空 |
 | 阻塞 | 001 TarDAL/演示机性能；002 演示机性能与阈值校准；003 任务 14 人工复核、004 任务 17 依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
 
 ## 队列
@@ -39,7 +39,7 @@
 | 21 | 005 | 任务列表页 + 简报页 + 超预算标记 + 导出链接 | 19、20 |
 | 22 | 005 | 详情页：三图 + canvas 框 + 理由表 + VLM 三态文案 | 21 |
 | 23 | 005 | 复核提交 + 版本号局部刷新 + 复核记录页 | 22 |
-| 24 | 005 | `logic.js` 纯函数 + `node --test` + `check.sh` 的 web 步骤 + 人工清单 | 23 |
+| 24 | 005 | `logic.js` 纯函数 + `node --test` + `check.sh` 的 web 步骤 + 人工清单 | 23（自动部分完成；真实批次已入 SQLite，人工清单待签） |
 | 25 | 006 | `JobStore`：建表 + create/get/list/claim/finish/finalize/recover + 单测 | 无 |
 | 26 | 006 | worker 循环 + 工具注册表 + `ToolResult` + `check_pair` + 重试/部分失败 | 25 |
 | 27 | 006 | 任务 API（创建/列表/详情/条目/run）+ 用例 | 26 |
@@ -97,6 +97,7 @@
 - 002 / 任务 9：`build_candidates()`/`run_candidates()` 接 001 `pairs.jsonl`、三路检测、校准与单路降级；默认 YOLOX 不可用退出 3、不落产物（`tests/test_candidates.py` 11 passed；门禁 298 passed；D-014）。
 - 002 / 任务 6+9（真实 YOLOX）：官方 Apache-2.0 实现 vendored（commit `6ddff48`）+ 离线权重（sha256 `f55ded71…`），本地 letterbox/后处理/COCO 映射，缺运行时或权重仍显式退出 3；`tests/test_detect.py` 16 passed，真实 10 组 → 50 候选（单源 41 / 双源 9），三次运行 hash 一致；门禁 302 passed；D-015。Mac CPU 仅跑通，不出性能结论。
 - 003 / 任务 14（自动部分）：`python -m nightlens.pipeline` 候选表 → 裁剪证据 → 定级排序 → 双文件简报；`tests/test_pipeline_report.py` 8 passed；真实 LLVIP 10 组（无 VLM）mid 31 / pending 19、队列 20、anomaly `llvip_190302: misaligned`、evidence 59，两次 hash 一致；门禁 310 passed。人工复核与 VLM 仍阻塞。
+- 005 真实批次：`python -m nightlens.import_batch` 把候选/证据登记进 SQLite（重复批次不覆盖、证据缺失不建半批）；真实 10 组 50 候选入库，API 列表/简报/告警详情/证据 200/复核 v2 均验证；`tests/test_import_batch.py` 7 passed；门禁 317 passed。浏览器人工视觉与签字仍阻塞。
 
 ## 上次更新
 
@@ -105,4 +106,6 @@
 2026-12-07（续）：接入真实 YOLOX-S（vendored Apache-2.0 + 离线权重，D-015），本地预处理/后处理/COCO 映射；LLVIP night 10 组产出 50 候选（单源 41 / 双源 9），三次 hash 一致，50 候选经 003 胶水得 mid 31 / pending 19。门禁 302 passed。下一步：003 任务 14 自动化部分（真实候选 → 裁剪/定级/排序/简报），人工复核仍阻塞。
 
 2026-12-07（再续）：003 任务 14 自动部分完成。新增 `python -m nightlens.pipeline`：候选表 → 独立源裁剪（内容寻址）→ 定级/排序 → `report.json` + `report.md`；真实 10 组（无 VLM）mid 31 / pending 19、队列 20、anomaly `llvip_190302: misaligned`、evidence 59，两次运行双文件与证据逐字节一致。门禁 310 passed。剩余全部依赖 S-001/S-002/演示机或人工复核。
+
+2026-12-07（收尾）：解除 005 的「真实批次」阻塞。新增 `python -m nightlens.import_batch`，把 003 的候选/证据登记进 SQLite（含 support_meta/evidence_meta，重复批次不覆盖，证据缺失不建半批）；真实 10 组 50 候选入库后，API 列表/简报/告警详情/VI+IR 证据 200/复核生成 v2 全部通过。`tests/test_import_batch.py` 7 passed，门禁 317 passed。剩余只有演示机人工视觉、S-001/S-002 实验与签字。
 
