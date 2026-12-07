@@ -72,10 +72,12 @@
 detect(image_path: Path, source: Literal["vi","ir","fused"], thr: float,
        *, detector: Detector | None = None) -> list[Box]
 associate(vi_boxes: list[Box], ir_boxes: list[Box], fused_boxes: list[Box]) -> list[Candidate]
+load_calibration(path: Path | None) -> AssociateConfig
 ```
 
 `detector` 仅用于测试或显式注入后端；默认 `make_detector("yolox")` 当前 `available=False`，
 `detect()` 抛 `DetectorUnavailable`，不回退到其他模型。IR 读图统一走 `load_for_detection()`。
+`load_calibration()` 缺失文件返回默认值且 `calibrated=False`；未知键、非数值、越界值报 `ValueError`。
 
 产物：`<out>/candidates.jsonl`，一行一个候选。
 
@@ -119,7 +121,7 @@ associate(vi_boxes: list[Box], ir_boxes: list[Box], fused_boxes: list[Box]) -> l
 ### 7.1 命令
 
 ```
-.venv/bin/pytest -q tests/test_detect.py
+.venv/bin/pytest -q tests/test_detect.py tests/test_calibration.py
 bash scripts/check.sh
 ```
 
@@ -127,15 +129,16 @@ bash scripts/check.sh
 
 ```
 test_detect: 13 passed
-check.sh: tests 270 passed, ruff 0, mypy 0, web 11, model-load skipped (S-001)
+test_calibration: 17 passed
+check.sh: tests 287 passed, ruff 0, mypy 0, web 11, model-load skipped (S-001)
 candidates.jsonl: 未产出（YOLOX 权重/推理未接入）
 ```
 
 ### 7.3 未完成与已知限制
 
-- 校准未做，阈值是默认值 → 所有等级结论在此阶段只能算实验。
+- 校准未做，阈值是默认值 → 所有等级结论在此阶段只能算实验；`load_calibration()` 已能读文件并只在显式 `"calibrated": true` 时标记已校准。
 - `detect()` 的封装、源路由、阈值校验与 IR 读图已实现并覆盖单测；YOLOX 权重/推理仍未接入（S-001），默认入口显式 `DetectorUnavailable`，未用其他模型冒充。
-- `associate()` 尚未接入 001 的 `pairs.jsonl`。
+- `associate()` 尚未接入 001 的 `pairs.jsonl`，校准配置也尚未传入批次。
 
 ### 7.4 分任务证据
 
@@ -147,4 +150,6 @@ candidates.jsonl: 未产出（YOLOX 权重/推理未接入）
 | 8 全量门禁 | `bash scripts/check.sh` | tests 34 passed，ruff 0，mypy 0 |
 | 6 `detect()` 封装与不可用入口 | `.venv/bin/pytest -q tests/test_detect.py` | 13 passed；红：`ModuleNotFoundError: No module named 'nightlens.detect'`；源/阈值校验、确定性注入、YOLOX 显式不可用、IR 复制预处理与伪彩拒绝、坏文件报错 |
 | 6 全量门禁 | `bash scripts/check.sh` | tests 270 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
+| 6 校准配置读取 | `.venv/bin/pytest -q tests/test_calibration.py` | 17 passed；红：`ModuleNotFoundError: No module named 'nightlens.calibration'`；缺文件回退、显式 `calibrated`、未知键/非数值/NaN/越界/非对象 JSON 均报错 |
+| 6 全量门禁 | `bash scripts/check.sh` | tests 287 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
 

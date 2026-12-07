@@ -7,9 +7,9 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 002-detect-associate（`detect()` 入口、IR 读图与阈值校验已通；校准配置与真实推理待做/待 S-001） |
-| 下一个 | 002 检测阈值校准配置（`calibration.json` 缺失回退 + `calibrated` 标记），可离线完成；真实 `detect()`/candidates 仍待权重 |
-| 状态 | 001 已收尾（classical + LLVIP 10）；002 入口已绿；外部实验阻塞 |
+| 当前切片 | 002-detect-associate（检测入口、IR 读图、校准配置已通；候选表装配待权重/可注入） |
+| 下一个 | 002 任务 9：从 001 `pairs.jsonl` 装配候选并写 `candidates.jsonl`（检测用可注入后端；默认 YOLOX 仍显式不可用） |
+| 状态 | 001 已收尾（classical + LLVIP 10）；002 入口/校准已绿；外部实验阻塞 |
 | 阻塞 | 001 TarDAL/演示机性能、002 真实检测与端到端 10 组、003 任务 14、004 任务 17 依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
 
 ## 队列
@@ -24,7 +24,7 @@
 | 6 | 002 | `detect()` 封装 + 一致性单测 | 完成（入口/读图/校验；YOLOX 权重待 S-001） |
 | 7 | 002 | 红外预处理固定 + 断言 | 6 |
 | 8 | 002 | `associate()` + 三个合成用例 | 6 |
-| 9 | 002 | 接 001 产物，出 `candidates.jsonl` | 5、8 |
+| 9 | 002 | 接 001 产物，出 `candidates.jsonl` | 5、8（真实检测待 S-001；可先用注入后端装配） |
 | 10 | 003 | `grade()` + 断言 + 8 条规则单测 | 9 |
 | 11 | 003 | `rank()` + 预算与超预算提示 | 10 |
 | 12 | 003 | 模板简报 + 渲染失败降级 | 11 |
@@ -93,8 +93,9 @@
 - 001 / 任务 3（经典部分）：`FusionBackend` + `classical-laplacian` 默认后端，无权重/GPU/网络；TarDAL 入口 `available=False`，`--backend tardal` 显式退出 3；`fusion` 写逐组与 manifest（fuse 7 + batch 12 + manifest 8 passed，门禁 253 + `fusion-offline`；合成 10 组 full 模式 `done`，10/10 fused）。
 - 001 / 任务 2–5（夜间档与真实数据）：`--qc-profile night` + `QcThresholds.night`，manifest 记 `qc_profile`（D-013；qc 11 + batch 13 + manifest 8 passed，门禁 257）；真实 LLVIP 10 组 default 10/10 degraded、night `ok=9/degraded=1`，10/10 fused，四次运行证据哈希一致（见 001 规格 7.2/7.4）。
 - 002 / 任务 6：`Detector` 协议 + `detect()` 源/阈值校验 + YOLOX 显式不可用入口 + IR 固定读图（`tests/test_detect.py` 13 passed；红：`ModuleNotFoundError: nightlens.detect`；门禁 270 passed）。真实推理仍待 YOLOX 权重。
+- 002 / 任务 6 校准：`load_calibration()` 缺文件回退默认且 `calibrated=False`，只认显式 `true`；未知键/非数值/NaN/越界/非对象 JSON 报错（`tests/test_calibration.py` 17 passed；门禁 287 passed）。
 
 ## 上次更新
 
-2026-12-07：开启 002 检测接入。新增 `nightlens/detect.py`（`Detector` 协议、源/阈值校验、YOLOX 显式不可用、IR 固定读图），`tests/test_detect.py` 13 passed，门禁 270 passed，ruff/mypy 0、web 11；未用其他模型冒充 YOLOX。下一步做检测阈值校准配置（缺 `calibration.json` 回退 + `calibrated` 标记），真实推理仍待权重。
+2026-12-07：完成检测阈值校准读取：`load_calibration()` 缺文件回退默认并标 `calibrated=False`，只在显式 `"calibrated": true` 时视为已校准；坏键/类型/NaN/越界直接报错。门禁 287 passed，ruff/mypy 0、web 11。下一步装配 `candidates.jsonl`（检测后端可注入，YOLOX 仍不可用）。
 

@@ -7,7 +7,7 @@
 | NL-01 | 001-ingest-qc-fuse | 完成 | 扫描/配对/16 MB 上限 13 passed（`tests/test_ingest.py`）；manifest 8 passed；CLI/续跑/退出码 13 passed（`tests/test_batch.py`）；真实 LLVIP 10 组按文件名配对并跑完 |
 | NL-02 | 001-ingest-qc-fuse | 完成 | 质检四函数单测 11 passed（`tests/test_qc.py`）；过暗/模糊/错位/尺寸不符各有合成用例；`--qc-profile night` 容忍暗 VI 与低跨模态峰，仍拒暗 IR 与 100 px 位移 |
 | NL-03 | 001-ingest-qc-fuse | 进行中 | 经典 Laplacian 后端 7 passed（`tests/test_fuse.py`）；batch/manifest 接入 20 passed；`fusion` 字段落盘、`--backend tardal` 显式退出 3；真实 LLVIP 10 组 night 档 `ok=9/degraded=1`、10/10 fused（默认档 10/10 degraded）；TarDAL 与演示机性能待 S-001 |
-| NL-04 | 002-detect-associate | 进行中 | IR 预处理固定 + 单测 7 passed（`tests/test_preprocess.py`）；`detect()` 封装/源路由/IR 读图 13 passed（`tests/test_detect.py`），YOLOX 入口显式 `DetectorUnavailable`；真实权重/推理待 S-001 |
+| NL-04 | 002-detect-associate | 进行中 | IR 预处理固定 + 单测 7 passed（`tests/test_preprocess.py`）；`detect()` 封装/源路由/IR 读图 13 passed（`tests/test_detect.py`），YOLOX 入口显式 `DetectorUnavailable`；校准配置读取与回退 17 passed（`tests/test_calibration.py`）；真实权重/推理待 S-001 |
 | NL-05 | 002-detect-associate | 完成 | `associate()` 单测 9 passed（`tests/test_associate.py`）；单源保留、派生不投票 |
 | NL-06 | 004-vlm-verify | 完成 | 裁剪 + `evidence_id` + 缓存键单测 9 passed（`tests/test_crop.py`）；贴边截取、内容寻址、`save_crop` 落盘 |
 | NL-07 | 004-vlm-verify | 阻塞 | `verify()` 11 passed；后端/Ollama/定级 14 passed；`--no-vlm` 回归 6 passed；transformers 与 S-002 未验证 |
