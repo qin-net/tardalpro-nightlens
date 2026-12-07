@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from nightlens.api import (
     EvidenceCatalog,
@@ -213,3 +214,230 @@ def test_cli_rejects_non_loopback_host_before_serving(capsys) -> None:
 
     assert code == 2
     assert "loopback" in capsys.readouterr().err
+
+
+def test_list_batches_route_reports_versions_and_counts(tmp_path: Path) -> None:
+    client, store = _seeded_client(tmp_path)
+    store.create_batch("B2", [])
+
+    ungraded = client.get("/api/v1/batches")
+
+    assert ungraded.status_code == 200
+    batches = ungraded.json()["batches"]
+    assert [batch["batch_id"] for batch in batches] == ["B2", "B1"]
+    assert batches[0]["graded"] is False
+    assert batches[0]["latest_version"] is None
+    assert batches[0]["counts"] == {"high": 0, "mid": 0, "pending": 0, "normal": 0}
+
+    client.post("/api/v1/batches/B1/grade")
+    graded = client.get("/api/v1/batches").json()["batches"][1]
+    assert graded["graded"] is True
+    assert graded["latest_version"] == 1
+    assert graded["counts"] == {"high": 1, "mid": 0, "pending": 1, "normal": 0}
+
+
+def test_alarm_detail_route_returns_alarm_and_candidates(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+    client.post("/api/v1/batches/B1/grade")
+
+    response = client.get("/api/v1/batches/B1/alarms/AL-c2")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["alarm"]["id"] == "AL-c2"
+    assert payload["alarm"]["level"] == "high"
+    assert payload["alarm"]["candidate_ids"] == ["c2"]
+    assert payload["alarm"]["reason_codes"] == ["double_source_confirmed"]
+    assert payload["candidates"][0]["candidate_id"] == "c2"
+    assert payload["candidates"][0]["evidence"] == {
+        "vi": None,
+        "ir": None,
+        "crop": None,
+    }
+
+
+def test_alarm_detail_route_unknown_ids_are_404(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+    client.post("/api/v1/batches/B1/grade")
+
+    missing_batch = client.get("/api/v1/batches/missing/alarms/AL-c1")
+    missing_alarm = client.get("/api/v1/batches/B1/alarms/AL-missing")
+
+    assert missing_batch.status_code == 404
+    assert missing_batch.json()["detail"] == "batch_not_found"
+    assert missing_alarm.status_code == 404
+    assert missing_alarm.json()["detail"] == "alarm_not_found"
+
+
+def test_alarm_by_id_route_skips_batch_lookup(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+    client.post("/api/v1/batches/B1/grade")
+
+    response = client.get("/api/v1/alarms/AL-c2")
+
+    assert response.status_code == 200
+    assert response.json()["alarm"]["batch_id"] == "B1"
+    assert client.get("/api/v1/alarms/AL-missing").status_code == 404
+
+
+def test_report_versions_budget_and_markdown_export(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+    client.post("/api/v1/batches/B1/grade")
+    client.post("/api/v1/alarms/AL-c1/review", json={"verdict": "reject"})
+
+    report = client.get("/api/v1/batches/B1/report").json()
+
+    assert report["versions"] == [1, 2]
+    assert report["review_budget"] == 20
+    assert report["over_budget"] is False
+    assert report["suggestion"] is None
+
+    markdown = client.get("/api/v1/batches/B1/report.md")
+
+    assert markdown.status_code == 200
+    assert markdown.headers["content-type"].startswith("text/markdown")
+    assert "夜瞳" in markdown.text
+    assert "v2" in markdown.text
+    assert "v1" in client.get("/api/v1/batches/B1/report.md?version=1").text
+
+
+def test_ungraded_batch_has_no_markdown(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+
+    response = client.get("/api/v1/batches/B1/report.md")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "report_not_found"
+
+
+def test_review_history_routes_include_report_version(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+    client.post("/api/v1/batches/B1/grade")
+    client.post("/api/v1/alarms/AL-c1/review", json={"verdict": "reject"})
+
+    by_alarm = client.get("/api/v1/alarms/AL-c1/reviews")
+    by_batch = client.get("/api/v1/batches/B1/reviews")
+
+    assert by_alarm.status_code == 200
+    assert by_batch.status_code == 200
+    expected = [
+        {
+            "id": "1",
+            "alarm_id": "AL-c1",
+            "verdict": "reject",
+            "note": "",
+            "reviewer": "",
+            "created_at": by_alarm.json()["reviews"][0]["created_at"],
+            "report_version": 2,
+        }
+    ]
+    assert by_alarm.json()["reviews"] == expected
+    assert by_batch.json()["reviews"] == expected
+
+
+def test_review_history_routes_unknown_ids_are_404(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+
+    missing_alarm = client.get("/api/v1/alarms/AL-missing/reviews")
+    missing_batch = client.get("/api/v1/batches/missing/reviews")
+
+    assert missing_alarm.status_code == 404
+    assert missing_alarm.json()["detail"] == "alarm_not_found"
+    assert missing_batch.status_code == 404
+    assert missing_batch.json()["detail"] == "batch_not_found"
+
+
+def test_static_shell_serves_history_routes(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+
+    for path in ("/", "/batch/B1", "/batch/B1/reviews", "/alarm/AL-c1"):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.headers["content-type"].startswith("text/html")
+        assert "NightLens" in response.text
+
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    assert "javascript" in script.headers["content-type"]
+
+
+def test_static_mount_does_not_swallow_api_routes(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path)
+
+    response = client.get("/api/v1/batches/B1/report")
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json()["detail"] == "report_not_found"
+
+
+def test_web_assets_are_offline_only() -> None:
+    web = Path(__file__).resolve().parent.parent / "web"
+    assets = [
+        path for path in web.rglob("*") if path.suffix in {".html", ".js", ".css"}
+    ]
+
+    assert assets, "web/ 静态壳必须存在"
+    for path in assets:
+        text = path.read_text(encoding="utf-8")
+        assert "http://" not in text, path
+        assert "https://" not in text, path
+        assert "//cdn" not in text, path
+
+
+def test_web_assets_never_inject_server_strings_as_html() -> None:
+    web = Path(__file__).resolve().parent.parent / "web"
+
+    for name in ("app.js", "logic.js"):
+        text = (web / name).read_text(encoding="utf-8")
+        assert "innerHTML" not in text, name
+        assert "document.write" not in text, name
+        assert "eval(" not in text, name
+
+
+def test_synthetic_flow_from_list_to_review_record(tmp_path: Path) -> None:
+    root = tmp_path / "B1"
+    root.mkdir()
+    Image.new("RGB", (32, 32), (24, 24, 24)).save(root / "Evi.png")
+    Image.new("RGB", (32, 32), (40, 40, 40)).save(root / "Eir.png")
+    store = BatchStore(tmp_path / "state.db")
+    store.create_batch(
+        "B1",
+        [
+            CandidateRecord(
+                id="c1",
+                support=("vi", "ir"),
+                n_independent=2,
+                evidence_ids=("Evi", "Eir"),
+                evidence_meta={"vi": "Evi", "ir": "Eir"},
+                support_meta={
+                    "vi": {"box": [1.0, 2.0, 20.0, 24.0], "score": 0.9, "cls": "person"},
+                    "ir": {"box": [2.0, 3.0, 21.0, 25.0], "score": 0.8, "cls": "person"},
+                },
+            )
+        ],
+    )
+    client = TestClient(create_app({"B1": root}, store))
+
+    assert client.get("/").status_code == 200
+    assert client.post("/api/v1/batches/B1/grade").status_code == 200
+    detail = client.get("/api/v1/alarms/AL-c1").json()
+    assert detail["candidates"][0]["support"]["vi"]["box"] == [1.0, 2.0, 20.0, 24.0]
+    image = client.get("/api/v1/batches/B1/evidence/Evi")
+    assert image.status_code == 200
+    assert image.headers["content-type"] == "image/png"
+
+    for page in ("/batch/B1", "/batch/B1/reviews", "/alarm/AL-c1"):
+        response = client.get(page)
+        assert response.status_code == 200
+        assert "NightLens" in response.text
+
+    outcome = client.post(
+        "/api/v1/alarms/AL-c1/review",
+        json={"verdict": "reject", "note": "<img src=x onerror=alert(1)>"},
+    ).json()
+    assert outcome == {"report_version": 2, "level_after": "pending"}
+    reviews = client.get("/api/v1/batches/B1/reviews").json()["reviews"]
+    assert reviews[0]["report_version"] == 2
+    assert reviews[0]["note"] == "<img src=x onerror=alert(1)>"
+    assert client.get("/api/v1/batches/B1/report").json()["versions"] == [1, 2]

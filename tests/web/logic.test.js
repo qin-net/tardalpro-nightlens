@@ -1,0 +1,99 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const L = require("../../web/logic.js");
+
+test("parseRoute maps the four pages", () => {
+  assert.deepEqual(L.parseRoute("/"), { name: "batches", params: {} });
+  assert.deepEqual(L.parseRoute("/batch/B1"), {
+    name: "report",
+    params: { batch_id: "B1" },
+  });
+  assert.deepEqual(L.parseRoute("/batch/B1/reviews"), {
+    name: "reviews",
+    params: { batch_id: "B1" },
+  });
+  assert.deepEqual(L.parseRoute("/alarm/AL-c1"), {
+    name: "alarm",
+    params: { alarm_id: "AL-c1" },
+  });
+  assert.equal(L.parseRoute("/nope").name, "not-found");
+});
+
+test("parseRoute decodes ids instead of evaluating them", () => {
+  const route = L.parseRoute("/alarm/AL-%3Cscript%3E");
+
+  assert.equal(route.params.alarm_id, "AL-<script>");
+});
+
+test("level labels and classes cover every level", () => {
+  assert.deepEqual(
+    L.LEVELS.map((level) => L.levelLabel(level)),
+    ["高", "中", "待确认", "正常"]
+  );
+  assert.equal(L.levelClass("high"), "level-high");
+  assert.equal(L.levelClass("bogus"), "level-unknown");
+});
+
+test("reason codes keep their rule number", () => {
+  assert.deepEqual(L.reasonLabel("double_source_confirmed"), {
+    rule: "R2",
+    label: "双源命中且 VLM 确认",
+  });
+  assert.deepEqual(L.reasonLabel("quality_degraded"), {
+    rule: "R1",
+    label: "配对质量降级，封顶待确认",
+  });
+  assert.deepEqual(L.reasonLabel("custom_code"), {
+    rule: "—",
+    label: "custom_code",
+  });
+});
+
+test("vlm states use three distinct texts", () => {
+  const labels = ["not_run", "unknown", "skipped_budget"].map(L.vlmLabel);
+
+  assert.deepEqual(labels, ["未运行", "看不清", "超出复核预算"]);
+  assert.equal(new Set(labels).size, 3);
+  assert.equal(L.vlmLabel("weird"), "weird");
+});
+
+test("job status labels cover every status", () => {
+  assert.deepEqual(
+    ["queued", "running", "done", "partial", "failed"].map(L.jobStatusLabel),
+    ["排队", "执行中", "完成", "部分失败", "失败"]
+  );
+  assert.equal(L.jobStatusLabel("odd"), "odd");
+});
+
+test("counts always render four rows without inventing values", () => {
+  assert.deepEqual(
+    L.countRows({ high: 2, mid: 0, pending: 1, normal: 3 }).map((row) => row.value),
+    [2, 0, 1, 3]
+  );
+  assert.deepEqual(
+    L.countRows({ high: 2 }).map((row) => row.value),
+    [2, 0, 0, 0]
+  );
+});
+
+test("budget boundary marks only rows after the budget", () => {
+  assert.equal(L.isOverBudget(20, 20), false);
+  assert.equal(L.isOverBudget(21, 20), true);
+  assert.equal(L.isOverBudget(0, 20), false);
+  assert.equal(L.isOverBudget(5, 0), false);
+});
+
+test("evidence URLs encode ids and contain no filesystem paths", () => {
+  const url = L.evidenceUrl("B 1", "E../x");
+
+  assert.equal(url, "/api/v1/batches/B%201/evidence/E..%2Fx");
+});
+
+test("formatTime keeps unknown values visible", () => {
+  assert.equal(L.formatTime(""), "—");
+  assert.equal(L.formatTime(null), "—");
+  assert.equal(L.formatTime("2026-12-07T10:00:00+00:00"), "2026-12-07 10:00:00 UTC");
+});

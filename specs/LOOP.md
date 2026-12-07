@@ -7,10 +7,10 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 无未阻塞队列项；等待 S-001 / S-002 解除阻塞 |
-| 下一个 | —（001-3/5、002-6/9、003-14、004-17/18 均依赖 S-001/S-002；NL-14 未成规格） |
-| 状态 | 阻塞（S-001 演示机与权重；S-002 夜间裁剪样本） |
-| 阻塞 | 001 任务 3–5 依赖 S-001；002 任务 6/9 依赖检测权重与 001 产物；003 任务 14 依赖 001/002 真实数据；004 任务 17 的 transformers 路径依赖 S-001，任务 18 的 30 条抽样依赖 S-002 |
+| 当前切片 | 无（006 已完成；005 只剩人工验收） |
+| 下一个 | 无未阻塞功能队列项；等 S-001 / S-002 与 005 人工清单（7.4） |
+| 状态 | 自动化部分全绿，暂停等待外部输入 |
+| 阻塞 | 001 任务 3–5、002 任务 6/9、003 任务 14、004 任务 17 的 transformers 路径仍依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
 
 ## 队列
 
@@ -34,6 +34,17 @@
 | 16 | 004 | `verify()` + 问句常量 + 解析兜底 | 15 |
 | 17 | 004 | 两条加载路径 + 接入 `grade()` | 16 |
 | 18 | 004 | `--no-vlm` 回归 + 30 条抽样核对 | 17 |
+| 19 | 005 | `CandidateRecord.evidence_meta` + `GET /batches` / `/alarms/{id}` / `/alarms/{id}/reviews` + 用例 | 无 |
+| 20 | 005 | 静态壳 + History 路由 + 空态/错误条 + `/api/v1` 与 StaticFiles 共存用例 | 无 |
+| 21 | 005 | 任务列表页 + 简报页 + 超预算标记 + 导出链接 | 19、20 |
+| 22 | 005 | 详情页：三图 + canvas 框 + 理由表 + VLM 三态文案 | 21 |
+| 23 | 005 | 复核提交 + 版本号局部刷新 + 复核记录页 | 22 |
+| 24 | 005 | `logic.js` 纯函数 + `node --test` + `check.sh` 的 web 步骤 + 人工清单 | 23 |
+| 25 | 006 | `JobStore`：建表 + create/get/list/claim/finish/finalize/recover + 单测 | 无 |
+| 26 | 006 | worker 循环 + 工具注册表 + `ToolResult` + `check_pair` + 重试/部分失败 | 25 |
+| 27 | 006 | 任务 API（创建/列表/详情/条目/run）+ 用例 | 26 |
+| 28 | 006 | 崩溃恢复 / 空目录 / 未注册工具 / 全失败端到端 | 27 |
+| 29 | 006 | 任务 API 接前端轮询（可选，UI 依赖） | 27 |
 
 ## 并行可做的 spike（不占功能队列）
 
@@ -66,8 +77,20 @@
 - 003 接口层：SQLite 批次状态 + 定级/报告/复核路由 + loopback 入口（store 8 + API 15 passed，见 003 规格 7.4）。
 - NL-13：断点续跑 + 原子 manifest（11 passed，见 001 规格 7.4）。
 - 切片间胶水 + 合成端到端（7 passed，见 003 规格 7.4）。
+- 005 / 任务 19：`evidence_meta` / `support_meta` + 批次、告警、复核查询接口（`tests/test_store.py`、`tests/test_api.py`，见 005 规格 7.2）。
+- 005 / 任务 20：静态壳 + History 路由 + 错误条 + StaticFiles 与 `/api/v1` 共存用例（见 005 规格 7.2）。
+- 005 / 任务 21：任务列表页 + 简报页 + 超预算标记 + JSON/Markdown 导出链接（见 005 规格 7.2）。
+- 005 / 任务 22：详情页三图 + canvas 框 + 理由表 + VLM 状态文案（见 005 规格 7.2）。
+- 005 / 任务 23：复核提交 + 版本号局部刷新 + 复核记录页（见 005 规格 7.2）。
+- 005 / 任务 24：`logic.js` 纯函数 + `node --test` + `check.sh` web 步骤（10 passed，门禁 242 passed；人工清单未签）。
+- 006 / 任务 25：`JobStore`：建表 + create/get/list/claim/finish/finalize/recover + 单测（`tests/test_jobs.py` 10 passed，见 006 规格 7.2）。
+- 006 / 任务 26：worker 循环 + 工具注册表 + `ToolResult` + `check_pair` + 重试/部分失败（`tests/test_worker.py` 12 passed，见 006 规格 7.2）。
+- 006 / 任务 27：任务 API（创建/列表/详情/条目/run）+ 用例（`tests/test_jobs_api.py` 8 passed，见 006 规格 7.2）。
+- 006 / 任务 28：崩溃恢复 / 空目录 / 未注册工具 / 全失败端到端（合入上述 30 条用例；恢复后只重跑 pending）。
+- 006 / 任务 29：任务 API 接前端 2 s 轮询（`web/app.js`，页面隐藏暂停；node 10 passed）。
+- 006 收尾：API 入口创建 `JobStore` 并 `Worker.start()`，生产服务崩溃遗留 running job 先回 queued；门禁 242 passed。
 
 ## 上次更新
 
-2026-12-06：001 CLI、NL-12 HTTP 路由、NL-13 三种降级、003 接口层（SQLite + grade/report/review + loopback）已完成；队列剩余项全部阻塞在 S-001/S-002。
+2026-12-07：006 任务队列/worker/工具契约全部完成（`tests/test_jobs.py` 10 + `tests/test_worker.py` 12 + `tests/test_jobs_api.py` 8 = 30 passed），Web 工作台接入 2 s 任务轮询，门禁 242 passed + node 10 passed，`model-load` 因 S-001 跳过。功能队列已清空；后续仅剩 S-001/S-002 实验与 005 人工清单（7.4）等外部输入。
 

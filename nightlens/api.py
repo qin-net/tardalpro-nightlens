@@ -10,17 +10,22 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from nightlens.evidence import EvidenceStore
+from nightlens.ingest import scan_pairs
+from nightlens.jobs import JobNotFound, JobStore, NoItems
 from nightlens.review import InvalidVerdictError
 from nightlens.store import (
     AlarmNotFound,
     BatchNotFound,
     BatchStore,
+    MarkdownUnavailable,
     ReportNotFound,
 )
+from nightlens.worker import JobBusy, ToolRegistry, Worker, default_registry
 
 
 class UnknownBatch(LookupError):
@@ -48,7 +53,16 @@ class ReviewIn(BaseModel):
     reviewer: str = ""
 
 
+class JobIn(BaseModel):
+    batch_id: str
+    input_dir: str
+    nodes: list[str] = Field(default_factory=lambda: ["check_pair"])
+    max_attempts: int = Field(default=2, ge=1)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+DEFAULT_WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 def validate_host(host: str) -> str:
@@ -84,7 +98,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     store = BatchStore(args.state)
-    app = create_app(roots, store)
+    jobs = JobStore(args.state)
+    Worker(jobs).start()
+    app = create_app(roots, store, job_store=jobs)
     import uvicorn
 
     uvicorn.run(app, host=host, port=args.port)
@@ -94,9 +110,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 def create_app(
     batches: EvidenceCatalog | Mapping[str, Path],
     store: BatchStore,
+    *,
+    web_dir: Path | None = None,
+    job_store: JobStore | None = None,
+    registry: ToolRegistry | None = None,
 ) -> FastAPI:
     catalog = batches if isinstance(batches, EvidenceCatalog) else EvidenceCatalog(batches)
     app = FastAPI(title="NightLens API", version="0.1.0")
+    static_dir = Path(web_dir) if web_dir is not None else DEFAULT_WEB_DIR
 
     @app.get(
         "/api/v1/batches/{batch_id}/evidence/{evidence_id}",
@@ -136,6 +157,60 @@ def create_app(
         except ReportNotFound as exc:
             raise HTTPException(status_code=404, detail="report_not_found") from exc
 
+    @app.get("/api/v1/batches/{batch_id}/report.md", response_class=PlainTextResponse)
+    def get_report_markdown(
+        batch_id: str, version: int | None = None
+    ) -> PlainTextResponse:
+        try:
+            text = store.report_markdown(batch_id, version=version)
+        except BatchNotFound as exc:
+            raise HTTPException(status_code=404, detail="batch_not_found") from exc
+        except ReportNotFound as exc:
+            raise HTTPException(status_code=404, detail="report_not_found") from exc
+        except MarkdownUnavailable as exc:
+            raise HTTPException(
+                status_code=404, detail="markdown_unavailable"
+            ) from exc
+        return PlainTextResponse(text, media_type="text/markdown; charset=utf-8")
+
+    @app.get("/api/v1/batches")
+    def get_batches() -> dict[str, Any]:
+        return {"batches": [asdict(batch) for batch in store.list_batches()]}
+
+    @app.get("/api/v1/batches/{batch_id}/alarms/{alarm_id}")
+    def get_alarm(batch_id: str, alarm_id: str) -> dict[str, Any]:
+        try:
+            detail = store.alarm_detail(batch_id, alarm_id)
+        except BatchNotFound as exc:
+            raise HTTPException(status_code=404, detail="batch_not_found") from exc
+        except AlarmNotFound as exc:
+            raise HTTPException(status_code=404, detail="alarm_not_found") from exc
+        return {"alarm": detail.alarm, "candidates": list(detail.candidates)}
+
+    @app.get("/api/v1/batches/{batch_id}/reviews")
+    def get_batch_reviews(batch_id: str) -> dict[str, Any]:
+        try:
+            reviews = store.reviews_for_batch(batch_id)
+        except BatchNotFound as exc:
+            raise HTTPException(status_code=404, detail="batch_not_found") from exc
+        return {"reviews": [asdict(review) for review in reviews]}
+
+    @app.get("/api/v1/alarms/{alarm_id}")
+    def get_alarm_by_id(alarm_id: str) -> dict[str, Any]:
+        try:
+            detail = store.alarm_detail_by_id(alarm_id)
+        except AlarmNotFound as exc:
+            raise HTTPException(status_code=404, detail="alarm_not_found") from exc
+        return {"alarm": detail.alarm, "candidates": list(detail.candidates)}
+
+    @app.get("/api/v1/alarms/{alarm_id}/reviews")
+    def get_alarm_reviews(alarm_id: str) -> dict[str, Any]:
+        try:
+            reviews = store.reviews_for_alarm(alarm_id)
+        except AlarmNotFound as exc:
+            raise HTTPException(status_code=404, detail="alarm_not_found") from exc
+        return {"reviews": [asdict(review) for review in reviews]}
+
     @app.post("/api/v1/alarms/{alarm_id}/review")
     def post_review(alarm_id: str, body: ReviewIn) -> dict[str, Any]:
         try:
@@ -150,6 +225,111 @@ def create_app(
         except InvalidVerdictError as exc:
             raise HTTPException(status_code=422, detail="invalid_verdict") from exc
         return asdict(outcome)
+
+    if job_store is not None:
+        tool_registry = registry or default_registry()
+
+        def job_payload(job: Any, *, with_counts: bool = False) -> dict[str, Any]:
+            progress = job_store.progress(job.job_id)
+            payload = asdict(job)
+            payload["progress"] = asdict(progress)
+            if with_counts:
+                payload["counts"] = {
+                    "pending": progress.pending,
+                    "ok": progress.ok,
+                    "degraded": progress.degraded,
+                    "skipped": progress.skipped,
+                    "failed": progress.failed,
+                }
+            return payload
+
+        @app.post("/api/v1/jobs")
+        def post_job(body: JobIn) -> dict[str, Any]:
+            if not store.batch_exists(body.batch_id):
+                raise HTTPException(status_code=404, detail="batch_not_found")
+            nodes = list(dict.fromkeys(body.nodes))
+            if not nodes or any(node not in tool_registry.nodes() for node in nodes):
+                raise HTTPException(status_code=422, detail="invalid_node")
+            try:
+                scan = scan_pairs(Path(body.input_dir))
+            except (NotADirectoryError, OSError) as exc:
+                raise HTTPException(status_code=422, detail="no_pairs") from exc
+            if not scan.pairs:
+                raise HTTPException(status_code=422, detail="no_pairs")
+            items = [
+                (
+                    pair.clip_id,
+                    node,
+                    {"vi": pair.vi_path.name, "ir": pair.ir_path.name},
+                )
+                for pair in scan.pairs
+                for node in nodes
+            ]
+            config = {**body.config, "max_attempts": body.max_attempts}
+            try:
+                job = job_store.create_job(
+                    body.batch_id, body.input_dir, items, config=config
+                )
+            except NoItems as exc:  # pragma: no cover - scan.pairs 已先拦住
+                raise HTTPException(status_code=422, detail="no_pairs") from exc
+            return {
+                "job_id": job.job_id,
+                "status": job.status,
+                "items": [asdict(item) for item in job_store.items(job.job_id)],
+            }
+
+        @app.get("/api/v1/jobs")
+        def get_jobs() -> list[dict[str, Any]]:
+            return [job_payload(job) for job in job_store.list_jobs()]
+
+        @app.get("/api/v1/jobs/{job_id}")
+        def get_job(job_id: str) -> dict[str, Any]:
+            try:
+                job = job_store.get_job(job_id)
+            except JobNotFound as exc:
+                raise HTTPException(status_code=404, detail="job_not_found") from exc
+            return job_payload(job, with_counts=True)
+
+        @app.get("/api/v1/jobs/{job_id}/items")
+        def get_job_items(job_id: str) -> list[dict[str, Any]]:
+            try:
+                return [asdict(item) for item in job_store.items(job_id)]
+            except JobNotFound as exc:
+                raise HTTPException(status_code=404, detail="job_not_found") from exc
+
+        @app.post("/api/v1/jobs/{job_id}/run")
+        def post_run(job_id: str) -> dict[str, Any]:
+            try:
+                job = job_store.get_job(job_id)
+            except JobNotFound as exc:
+                raise HTTPException(status_code=404, detail="job_not_found") from exc
+            worker = Worker(
+                job_store,
+                tool_registry,
+                max_attempts=int(job.config.get("max_attempts", 2)),
+            )
+            try:
+                result = worker.run(job_id)
+            except JobBusy as exc:
+                raise HTTPException(status_code=409, detail="job_busy") from exc
+            return {
+                "job_id": result.job_id,
+                "status": result.status,
+                "progress": asdict(result.progress),
+            }
+
+    if static_dir.is_dir():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def shell(full_path: str) -> FileResponse:
+        # /api 与 /static 必须保持 JSON/静态语义，不能被 SPA 壳吞掉。
+        if full_path.startswith(("api/", "static/")):
+            raise HTTPException(status_code=404, detail="not_found")
+        index = static_dir / "index.html"
+        if not index.is_file():
+            raise HTTPException(status_code=404, detail="web_unavailable")
+        return FileResponse(index, media_type="text/html")
 
     return app
 

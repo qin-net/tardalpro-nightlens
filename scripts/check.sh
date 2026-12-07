@@ -57,6 +57,13 @@ else
   skip "typecheck" "mypy 未安装"
 fi
 
+# 静态工作台零构建；node 只用来跑纯函数测试与语法检查。
+if command -v node >/dev/null 2>&1; then
+  step "web" bash -c 'node --check web/logic.js && node --check web/app.js && node --test tests/web/logic.test.js'
+else
+  skip "web" "node 未安装"
+fi
+
 # 阶段 0 要求「断网下能加载一次融合模型」。fuse() 与 weights/v1 在切片 001
 # 第 3 步落地；在那之前把缺口显式列出，不让门禁看起来已覆盖它。
 skip "model-load" "切片 001 第 3 步未完成：fuse() 与 weights/v1 未就位"

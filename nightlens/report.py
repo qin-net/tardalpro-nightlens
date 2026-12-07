@@ -37,6 +37,9 @@ class ReportData:
     normal_count: int = 0
     negative_evidence: int = 0
     counts_override: dict[str, int] | None = None
+    review_budget: int = 20
+    over_budget: bool = False
+    suggestion: str | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,9 @@ def _payload(data: ReportData) -> dict:
         "anomalies": [asdict(anomaly) for anomaly in data.anomalies],
         "manifest_ref": data.manifest_ref,
         "negative_evidence": data.negative_evidence,
+        "review_budget": data.review_budget,
+        "over_budget": data.over_budget,
+        "suggestion": data.suggestion,
     }
 
 

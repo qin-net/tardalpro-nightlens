@@ -1,0 +1,131 @@
+(function (root) {
+  "use strict";
+
+  const LEVELS = ["high", "mid", "pending", "normal"];
+  const LEVEL_LABELS = {
+    high: "高",
+    mid: "中",
+    pending: "待确认",
+    normal: "正常",
+  };
+
+  const REASONS = {
+    double_source_confirmed: { rule: "R2", label: "双源命中且 VLM 确认" },
+    double_source_unreviewed: { rule: "R3", label: "双源命中，VLM 未确认" },
+    single_source_confirmed: { rule: "R4", label: "单源命中且 VLM 确认" },
+    single_source_fused: { rule: "R5", label: "单源命中，存在融合派生" },
+    single_source_unfused: { rule: "R6", label: "单源命中，无融合派生" },
+    vlm_denied: { rule: "R7", label: "VLM 否认，等级降一级" },
+    quality_degraded: { rule: "R1", label: "配对质量降级，封顶待确认" },
+  };
+
+  const VLM_LABELS = {
+    confirm: "已确认",
+    deny: "已否认",
+    not_run: "未运行",
+    unknown: "看不清",
+    skipped_budget: "超出复核预算",
+  };
+
+  const JOB_STATUS_LABELS = {
+    queued: "排队",
+    running: "执行中",
+    done: "完成",
+    partial: "部分失败",
+    failed: "失败",
+  };
+
+  function levelLabel(level) {
+    return LEVEL_LABELS[level] || level || "";
+  }
+
+  function levelClass(level) {
+    return LEVELS.indexOf(level) >= 0 ? "level-" + level : "level-unknown";
+  }
+
+  function reasonLabel(code) {
+    const known = REASONS[code];
+    if (!known) {
+      return { rule: "—", label: String(code) };
+    }
+    return { rule: known.rule, label: known.label };
+  }
+
+  function vlmLabel(status) {
+    return VLM_LABELS[status] || String(status || "未提供");
+  }
+
+  function jobStatusLabel(status) {
+    return JOB_STATUS_LABELS[status] || String(status || "");
+  }
+
+  function countRows(counts) {
+    const source = counts || {};
+    return LEVELS.map(function (level) {
+      return {
+        key: level,
+        label: levelLabel(level),
+        value: Number.isFinite(source[level]) ? source[level] : 0,
+      };
+    });
+  }
+
+  function formatTime(value) {
+    if (!value) {
+      return "—";
+    }
+    const raw = String(value);
+    return raw.replace("T", " ").replace(/\+00:00$/, " UTC").slice(0, 26);
+  }
+
+  function isOverBudget(rank, budget) {
+    return Number.isFinite(rank) && Number.isFinite(budget) && budget > 0 && rank > budget;
+  }
+
+  function evidenceUrl(batchId, evidenceId) {
+    return (
+      "/api/v1/batches/" +
+      encodeURIComponent(batchId) +
+      "/evidence/" +
+      encodeURIComponent(evidenceId)
+    );
+  }
+
+  function parseRoute(pathname) {
+    if (pathname === "/" || pathname === "") {
+      return { name: "batches", params: {} };
+    }
+    let match = pathname.match(/^\/batch\/([^/]+)$/);
+    if (match) {
+      return { name: "report", params: { batch_id: decodeURIComponent(match[1]) } };
+    }
+    match = pathname.match(/^\/batch\/([^/]+)\/reviews$/);
+    if (match) {
+      return { name: "reviews", params: { batch_id: decodeURIComponent(match[1]) } };
+    }
+    match = pathname.match(/^\/alarm\/([^/]+)$/);
+    if (match) {
+      return { name: "alarm", params: { alarm_id: decodeURIComponent(match[1]) } };
+    }
+    return { name: "not-found", params: {} };
+  }
+
+  const api = {
+    LEVELS: LEVELS,
+    levelLabel: levelLabel,
+    levelClass: levelClass,
+    reasonLabel: reasonLabel,
+    vlmLabel: vlmLabel,
+    jobStatusLabel: jobStatusLabel,
+    countRows: countRows,
+    formatTime: formatTime,
+    isOverBudget: isOverBudget,
+    evidenceUrl: evidenceUrl,
+    parseRoute: parseRoute,
+  };
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  root.NightLensLogic = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);

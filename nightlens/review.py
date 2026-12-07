@@ -23,6 +23,7 @@ class Review:
     note: str = ""
     reviewer: str = ""
     created_at: str = ""
+    report_version: int = 0
 
 
 def _validate(review: Review) -> None:

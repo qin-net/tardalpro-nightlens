@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>夜瞳 NightLens 工作台</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" data-link>夜瞳 NightLens</a>
+    <nav class="nav">
+      <a href="/" data-link>任务列表</a>
+    </nav>
+    <span id="status" class="status" aria-live="polite">就绪</span>
+  </header>
+
+  <div id="error-bar" class="error-bar" role="alert" hidden>
+    <span id="error-text"></span>
+    <button id="error-close" type="button" class="link-button">关闭</button>
+  </div>
+
+  <main id="view" aria-live="polite">
+    <p class="loading">加载中…</p>
+  </main>
+
+  <script src="/static/logic.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

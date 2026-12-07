@@ -9,7 +9,7 @@ import json
 import sqlite3
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,10 @@ class ReportNotFound(LookupError):
     """指定版本或任意版本的简报尚未生成。"""
 
 
+class MarkdownUnavailable(LookupError):
+    """简报已降级为仅 JSON，没有 Markdown。"""
+
+
 class BatchExists(ValueError):
     """重复建批次；避免静默覆盖已有候选与复核。"""
 
@@ -49,6 +53,8 @@ class CandidateRecord:
     evidence_ids: tuple[str, ...] = ()
     box_area: float = 0.0
     ts: str = ""
+    evidence_meta: dict[str, str] = field(default_factory=dict)
+    support_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def grade_candidate(self) -> GradeCandidate:
         return GradeCandidate(
@@ -60,6 +66,21 @@ class CandidateRecord:
             vlm=self.vlm,
             evidence_ids=self.evidence_ids,
         )
+
+
+@dataclass(frozen=True)
+class BatchSummary:
+    batch_id: str
+    created_at: str
+    counts: dict[str, int]
+    latest_version: int | None
+    graded: bool
+
+
+@dataclass(frozen=True)
+class AlarmDetail:
+    alarm: dict[str, Any]
+    candidates: tuple[dict[str, Any], ...]
 
 
 @dataclass(frozen=True)
@@ -93,6 +114,8 @@ CREATE TABLE IF NOT EXISTS candidates (
     n_independent INTEGER NOT NULL,
     vlm TEXT NOT NULL,
     evidence_json TEXT NOT NULL,
+    evidence_meta_json TEXT NOT NULL DEFAULT '{}',
+    support_meta_json TEXT NOT NULL DEFAULT '{}',
     box_area REAL NOT NULL DEFAULT 0,
     ts TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (batch_id, candidate_id)
@@ -110,7 +133,8 @@ CREATE TABLE IF NOT EXISTS reviews (
     verdict TEXT NOT NULL,
     note TEXT NOT NULL,
     reviewer TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    report_version INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS reports (
     batch_id TEXT NOT NULL,
@@ -138,6 +162,32 @@ class BatchStore:
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
+            self._migrate(conn)
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        """旧库只加列，不重写已有数据。"""
+        candidate_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(candidates)")
+        }
+        if "evidence_meta_json" not in candidate_columns:
+            conn.execute(
+                "ALTER TABLE candidates ADD COLUMN evidence_meta_json "
+                "TEXT NOT NULL DEFAULT '{}'"
+            )
+        if "support_meta_json" not in candidate_columns:
+            conn.execute(
+                "ALTER TABLE candidates ADD COLUMN support_meta_json "
+                "TEXT NOT NULL DEFAULT '{}'"
+            )
+        review_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(reviews)")
+        }
+        if "report_version" not in review_columns:
+            conn.execute(
+                "ALTER TABLE reviews ADD COLUMN report_version "
+                "INTEGER NOT NULL DEFAULT 0"
+            )
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)
@@ -167,7 +217,8 @@ class BatchStore:
                 raise BatchExists(batch_id) from exc
             try:
                 conn.executemany(
-                    "INSERT INTO candidates VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO candidates VALUES "
+                    "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [
                         (
                             batch_id,
@@ -178,6 +229,8 @@ class BatchStore:
                             item.n_independent,
                             item.vlm,
                             json.dumps(list(item.evidence_ids)),
+                            json.dumps(item.evidence_meta, ensure_ascii=False),
+                            json.dumps(item.support_meta, ensure_ascii=False),
                             item.box_area,
                             item.ts,
                         )
@@ -186,6 +239,15 @@ class BatchStore:
                 )
             except sqlite3.IntegrityError as exc:
                 raise ValueError(f"duplicate candidate id in batch {batch_id}") from exc
+
+    def batch_exists(self, batch_id: str) -> bool:
+        with self._connect() as conn:
+            return (
+                conn.execute(
+                    "SELECT 1 FROM batches WHERE batch_id = ?", (batch_id,)
+                ).fetchone()
+                is not None
+            )
 
     def grade(self, batch_id: str, budget: int = 20) -> GradeSummary:
         with self._connect() as conn:
@@ -220,9 +282,146 @@ class BatchStore:
                     "SELECT json_text FROM reports WHERE batch_id = ? AND version = ?",
                     (batch_id, version),
                 ).fetchone()
+            if row is None:
+                raise ReportNotFound(f"{batch_id}: report v{version}")
+            versions = [
+                int(item["version"])
+                for item in conn.execute(
+                    "SELECT version FROM reports WHERE batch_id = ? ORDER BY version",
+                    (batch_id,),
+                ).fetchall()
+            ]
+        payload = json.loads(row["json_text"])
+        payload["versions"] = versions
+        return payload
+
+    def report_markdown(self, batch_id: str, version: int | None = None) -> str:
+        with self._connect() as conn:
+            self._batch_row(conn, batch_id)
+            if version is None:
+                row = conn.execute(
+                    "SELECT markdown_text FROM reports WHERE batch_id = ? "
+                    "ORDER BY version DESC LIMIT 1",
+                    (batch_id,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT markdown_text FROM reports "
+                    "WHERE batch_id = ? AND version = ?",
+                    (batch_id, version),
+                ).fetchone()
         if row is None:
             raise ReportNotFound(f"{batch_id}: report v{version}")
-        return json.loads(row["json_text"])
+        if row["markdown_text"] is None:
+            raise MarkdownUnavailable(batch_id)
+        return str(row["markdown_text"])
+
+    def list_batches(self) -> tuple[BatchSummary, ...]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM batches ORDER BY created_at DESC, batch_id DESC"
+            ).fetchall()
+            summaries: list[BatchSummary] = []
+            for row in rows:
+                report = conn.execute(
+                    "SELECT version, json_text FROM reports WHERE batch_id = ? "
+                    "ORDER BY version DESC LIMIT 1",
+                    (row["batch_id"],),
+                ).fetchone()
+                if report is None:
+                    counts = dict.fromkeys(LEVELS, 0)
+                    latest_version = None
+                    graded = False
+                else:
+                    payload = json.loads(report["json_text"])
+                    counts = {
+                        level: int(payload["counts"].get(level, 0))
+                        for level in LEVELS
+                    }
+                    latest_version = int(report["version"])
+                    graded = True
+                summaries.append(
+                    BatchSummary(
+                        batch_id=row["batch_id"],
+                        created_at=row["created_at"],
+                        counts=counts,
+                        latest_version=latest_version,
+                        graded=graded,
+                    )
+                )
+        return tuple(summaries)
+
+    def alarm_detail_by_id(self, alarm_id: str) -> AlarmDetail:
+        with self._connect() as conn:
+            alarm = conn.execute(
+                "SELECT batch_id FROM alarms WHERE alarm_id = ?", (alarm_id,)
+            ).fetchone()
+        if alarm is None:
+            raise AlarmNotFound(alarm_id)
+        return self.alarm_detail(alarm["batch_id"], alarm_id)
+
+    def alarm_detail(self, batch_id: str, alarm_id: str) -> AlarmDetail:
+        with self._connect() as conn:
+            self._batch_row(conn, batch_id)
+            alarm = conn.execute(
+                "SELECT * FROM alarms WHERE alarm_id = ? AND batch_id = ?",
+                (alarm_id, batch_id),
+            ).fetchone()
+            if alarm is None:
+                raise AlarmNotFound(alarm_id)
+            candidate_row = conn.execute(
+                "SELECT * FROM candidates WHERE batch_id = ? AND candidate_id = ?",
+                (batch_id, alarm["candidate_id"]),
+            ).fetchone()
+            if candidate_row is None:  # pragma: no cover - 外键由写入路径保证
+                raise AlarmNotFound(alarm_id)
+            record = self._to_candidate(candidate_row)
+            reviews = tuple(
+                self._to_review(row)
+                for row in conn.execute(
+                    "SELECT * FROM reviews WHERE alarm_id = ? ORDER BY review_id",
+                    (alarm_id,),
+                ).fetchall()
+            )
+
+        result = regrade(record.grade_candidate(), reviews, alarm_id=alarm_id)
+        return AlarmDetail(
+            alarm={
+                "id": alarm_id,
+                "batch_id": batch_id,
+                "level": alarm["level"],
+                "rank": alarm["rank"],
+                "reason_codes": list(result.reason_codes) if result else [],
+                "candidate_ids": [record.id],
+            },
+            candidates=(
+                {
+                    "candidate_id": record.id,
+                    "n_independent": record.n_independent,
+                    "q_pair": record.q_pair,
+                    "derived": {"fused": record.derived_fused},
+                    "vlm": {"status": record.vlm},
+                    "support": {
+                        source: record.support_meta.get(source)
+                        for source in ("vi", "ir")
+                    },
+                    "evidence": {
+                        kind: record.evidence_meta.get(kind)
+                        for kind in ("vi", "ir", "crop")
+                    },
+                },
+            ),
+        )
+
+    def reviews_for_batch(self, batch_id: str) -> tuple[Review, ...]:
+        with self._connect() as conn:
+            self._batch_row(conn, batch_id)
+            rows = conn.execute(
+                "SELECT r.* FROM reviews r JOIN alarms a ON r.alarm_id = a.alarm_id "
+                "WHERE a.batch_id = ? ORDER BY r.review_id",
+                (batch_id,),
+            ).fetchall()
+        return tuple(self._to_review(row) for row in rows)
 
     def reviews_for_alarm(self, alarm_id: str) -> tuple[Review, ...]:
         with self._connect() as conn:
@@ -257,12 +456,13 @@ class BatchStore:
                 raise AlarmNotFound(alarm_id)
             batch_id = alarm["batch_id"]
             batch = self._batch_row(conn, batch_id)
-            conn.execute(
-                "INSERT INTO reviews (alarm_id, verdict, note, reviewer, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (alarm_id, verdict, note, reviewer, created_at or _now()),
-            )
             version = self._next_version(conn, batch_id)
+            conn.execute(
+                "INSERT INTO reviews "
+                "(alarm_id, verdict, note, reviewer, created_at, report_version) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (alarm_id, verdict, note, reviewer, created_at or _now(), version),
+            )
             _, _, _, results = self._recompute(
                 conn,
                 batch_id,
@@ -315,6 +515,7 @@ class BatchStore:
             note=row["note"],
             reviewer=row["reviewer"],
             created_at=row["created_at"],
+            report_version=row["report_version"],
         )
 
     @staticmethod
@@ -329,6 +530,8 @@ class BatchStore:
             evidence_ids=tuple(json.loads(row["evidence_json"])),
             box_area=row["box_area"],
             ts=row["ts"],
+            evidence_meta=dict(json.loads(row["evidence_meta_json"])),
+            support_meta=dict(json.loads(row["support_meta_json"])),
         )
 
     def _recompute(
@@ -427,6 +630,9 @@ class BatchStore:
             manifest_ref=manifest_ref,
             normal_count=counts["normal"],
             counts_override=counts,
+            review_budget=budget,
+            over_budget=ranked.over_budget,
+            suggestion=ranked.suggestion,
         )
         bundle = render_report(data)
         conn.execute(
