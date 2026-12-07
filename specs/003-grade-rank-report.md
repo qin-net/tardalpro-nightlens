@@ -1,6 +1,6 @@
 # 003 定级、排序、简报与复核回写
 
-- 状态：进行中
+- 状态：进行中（无 VLM 的真实 10 组自动链路已跑通；人工复核、VLM 与阈值校准待 S-002/S-001）
 - 需求映射：`NL-08` / `NL-09` / `NL-10` / `NL-11` / `NL-13`（P0 收口切片）
 - 依赖：002（候选表）、D-006（`derived` 不进定级）、D-003（删除假指标）
 - 本切片不引入的新对象：无（`alarm` 在此新建）
@@ -100,6 +100,16 @@ GET  /api/v1/batches/{id}/evidence/{evidence_id}  -> 图片（白名单目录内
 
 错误码：`candidate_not_found` 404、`invalid_verdict` 422、`report_render_failed` 500（同时返回 JSON 降级体）。
 
+离线批处理入口（无 VLM 模式，供真实批次与复算）：
+
+```
+python -m nightlens.pipeline --pairs pairs.jsonl --candidates candidates.jsonl \
+  --out <dir> [--batch-id ID] [--budget 20]
+```
+
+读候选 → 按独立源裁剪并落 `evidence/`（内容寻址）→ `grade()` → `rank()` →
+`report.json` + `report.md`；退出码 0/1/2（成功/输入非法/缺文件）。不读网络、不调 VLM。
+
 ### 3.4 外部服务
 
 无。纯本地计算与模板渲染。`derived` 断言在 `grade()` 入口执行：传入 `derived.fused=true` 且 `n_independent=0` 的候选直接抛 `DerivedCandidateError`。
@@ -141,7 +151,11 @@ GET  /api/v1/batches/{id}/evidence/{evidence_id}  -> 图片（白名单目录内
 
 ```
 .venv/bin/pytest -q tests/test_pipeline.py tests/test_store.py tests/test_api.py
-.venv/bin/pytest -q tests/test_review.py
+.venv/bin/pytest -q tests/test_pipeline_report.py tests/test_review.py
+.venv/bin/python -m nightlens.pipeline \
+  --pairs /tmp/nightlens-llvip10/out-final-night/pairs.jsonl \
+  --candidates /tmp/nightlens-llvip10/candidates-yolox/candidates.jsonl \
+  --out /tmp/nightlens-llvip10/report-yolox --budget 20
 bash scripts/check.sh
 ```
 
@@ -151,17 +165,26 @@ bash scripts/check.sh
 pipeline/store/api: 49 passed（合成 2 组配对 + 1 组缺路）
   VLM confirm → 两候选均为 high，rank 入队 2 条
   report counts.high=2，anomalies=[missing_vi]
+pipeline_report: 8 passed（真实候选契约、拒绝对不出告警、缺候选/坏 JSON、
+  缺配对 anomaly、预算下 counts 不丢、CLI、确定性）
 review: 9 passed；复核生成 report_v2，v1 保留
-check.sh: tests 302 passed，ruff 0，mypy 0，web 11；model-load 因 S-001 跳过
-真实 10 组与等级分布：未产出（002 候选依赖 YOLOX/S-001）
+check.sh: tests 310 passed，ruff 0，mypy 0，web 11；model-load 因 S-001 跳过
+真实 10 组（night 档 + 真实 YOLOX 候选，无 VLM）:
+  exit=0，counts high=0 / mid=31 / pending=19 / normal=0，队列 20（budget=20）
+  anomalies=[llvip_190302: misaligned]，negative_evidence=0，manifest_ref=in-20261207T035130572206Z
+  evidence/ 59 张（41 单源 + 9 双源 × 2），report.json/report.md 双文件
+  连跑两次 report.json sha256 均为 37f7ce0d…，report.md 均为 333215b4…，证据目录逐字节一致
 ```
+
+Mac CPU 只做跑通；等级分布是未校准阈值的实验输出，不作为效果结论。
 
 ### 7.3 未完成与已知限制
 
 - 校准未做，等级分布不能作为效果结论。
-- 合成数据端到端已跑通（2 组配对 + 1 组缺路）；真实 10 组与人工复核未做（等待 001/002 产物）。
+- 真实 10 组自动链路已跑通（无 VLM）；人工复核与 VLM 复核未做，等 S-002 与演示机。
 - 证据寻址（白名单目录 + 路径穿越防护）已实现；`GET /api/v1/batches/{id}/evidence/{evidence_id}` 已接 FastAPI 并有 200/404/穿越用例。
-- `POST /grade`、`GET /report`、`POST /review` 已接 FastAPI，批次状态用 SQLite（D-005）；重复 `grade` 确定性一致，复核按最后一次结论重算并保留旧版本。服务入口强制 loopback（`127.0.0.1`/`::1`/`localhost`），前端页面与真实 10 组样本未接入。
+- `POST /grade`、`GET /report`、`POST /review` 已接 FastAPI，批次状态用 SQLite（D-005）；重复 `grade` 确定性一致，复核按最后一次结论重算并保留旧版本。服务入口强制 loopback（`127.0.0.1`/`::1`/`localhost`），前端页面未接真实批次。
+- 离线批处理入口尚无 HTTP 侧版本；真实批次通过 `python -m nightlens.pipeline` 生成，未写入 SQLite。
 
 ### 7.4 分任务证据
 
@@ -186,4 +209,7 @@ check.sh: tests 302 passed，ruff 0，mypy 0，web 11；model-load 因 S-001 跳
 | NL-12 全量门禁 | `bash scripts/check.sh` | tests 128 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 | 切片间胶水 + 合成端到端 | `.venv/bin/pytest -q tests/test_pipeline.py` | 7 passed；红：`ModuleNotFoundError: No module named 'nightlens.pipeline'` |
 | 胶水全量门禁 | `bash scripts/check.sh` | tests 146 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
+| 14 批处理入口（无 VLM） | `.venv/bin/pytest -q tests/test_pipeline_report.py` | 8 passed；红：`ImportError: cannot import name 'run_report'`；候选契约/拒绝对/缺配对/坏 JSON/预算 counts/确定性/CLI |
+| 14 真实 10 组简报 | `.venv/bin/python -m nightlens.pipeline --pairs .../out-final-night/pairs.jsonl --candidates .../candidates-yolox/candidates.jsonl --out .../report-yolox --budget 20` | exit 0；mid 31 / pending 19，队列 20，anomaly `llvip_190302: misaligned`，evidence 59，report 双文件；两次 hash 一致 |
+| 14 全量门禁 | `bash scripts/check.sh` | tests 310 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
 

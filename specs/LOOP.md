@@ -7,9 +7,9 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 002-detect-associate（YOLOX 真实推理与 10 组候选已跑通；演示机性能、阈值校准与 IR 召回待 S-001/B1） |
-| 下一个 | 003 任务 14 的自动化部分：真实 10 组候选 → 裁剪/定级/排序/简报；人工复核仍阻塞 |
-| 状态 | 检测链路已解除阻塞；剩余为演示机、人工签字与外部实验 |
+| 当前切片 | 003-grade-rank-report（真实 10 组无 VLM 自动链路已通；人工/VLM 复核待 S-002） |
+| 下一个 | 无未阻塞功能项；等 S-001（演示机/TarDAL/性能校准）、S-002（VLM 判别力）与 005 人工签字 |
+| 状态 | 不依赖外部实验/人工签字的队列已清空 |
 | 阻塞 | 001 TarDAL/演示机性能；002 演示机性能与阈值校准；003 任务 14 人工复核、004 任务 17 依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
 
 ## 队列
@@ -29,7 +29,7 @@
 | 11 | 003 | `rank()` + 预算与超预算提示 | 10 |
 | 12 | 003 | 模板简报 + 渲染失败降级 | 11 |
 | 13 | 003 | 复核回写 + 版本号 | 12 |
-| 14 | 003 | 端到端 10 组 + 人工复核一遍 | 13 |
+| 14 | 003 | 端到端 10 组 + 人工复核一遍 | 13（自动部分完成：真实 10 组出简报；人工复核阻塞） |
 | 15 | 004 | 裁剪 + `evidence_id` + 缓存键 | 无（裁剪不依赖 VLM 判别力） |
 | 16 | 004 | `verify()` + 问句常量 + 解析兜底 | 15 |
 | 17 | 004 | 两条加载路径 + 接入 `grade()` | 16 |
@@ -96,10 +96,13 @@
 - 002 / 任务 6 校准：`load_calibration()` 缺文件回退默认且 `calibrated=False`，只认显式 `true`；未知键/非数值/NaN/越界/非对象 JSON 报错（`tests/test_calibration.py` 17 passed；门禁 287 passed）。
 - 002 / 任务 9：`build_candidates()`/`run_candidates()` 接 001 `pairs.jsonl`、三路检测、校准与单路降级；默认 YOLOX 不可用退出 3、不落产物（`tests/test_candidates.py` 11 passed；门禁 298 passed；D-014）。
 - 002 / 任务 6+9（真实 YOLOX）：官方 Apache-2.0 实现 vendored（commit `6ddff48`）+ 离线权重（sha256 `f55ded71…`），本地 letterbox/后处理/COCO 映射，缺运行时或权重仍显式退出 3；`tests/test_detect.py` 16 passed，真实 10 组 → 50 候选（单源 41 / 双源 9），三次运行 hash 一致；门禁 302 passed；D-015。Mac CPU 仅跑通，不出性能结论。
+- 003 / 任务 14（自动部分）：`python -m nightlens.pipeline` 候选表 → 裁剪证据 → 定级排序 → 双文件简报；`tests/test_pipeline_report.py` 8 passed；真实 LLVIP 10 组（无 VLM）mid 31 / pending 19、队列 20、anomaly `llvip_190302: misaligned`、evidence 59，两次 hash 一致；门禁 310 passed。人工复核与 VLM 仍阻塞。
 
 ## 上次更新
 
 2026-12-07：002 可离线部分收尾（入口/IR 读图/校准/候选装配，D-014），门禁 298 passed。同时补齐 003 的 7.1/7.2 实跑证据（合成 2+1 组：high×2、入队 2、report counts 与 anomalies 正确；review 9 passed），更新 004/005 门禁快照与 004 的 CLI 说明。功能队列中不依赖 S-001/S-002/演示机的项已清空；下一步需外部条件或人工签字。
 
 2026-12-07（续）：接入真实 YOLOX-S（vendored Apache-2.0 + 离线权重，D-015），本地预处理/后处理/COCO 映射；LLVIP night 10 组产出 50 候选（单源 41 / 双源 9），三次 hash 一致，50 候选经 003 胶水得 mid 31 / pending 19。门禁 302 passed。下一步：003 任务 14 自动化部分（真实候选 → 裁剪/定级/排序/简报），人工复核仍阻塞。
+
+2026-12-07（再续）：003 任务 14 自动部分完成。新增 `python -m nightlens.pipeline`：候选表 → 独立源裁剪（内容寻址）→ 定级/排序 → `report.json` + `report.md`；真实 10 组（无 VLM）mid 31 / pending 19、队列 20、anomaly `llvip_190302: misaligned`、evidence 59，两次运行双文件与证据逐字节一致。门禁 310 passed。剩余全部依赖 S-001/S-002/演示机或人工复核。
 

@@ -13,11 +13,11 @@
 | NL-07 | 004-vlm-verify | 阻塞 | `verify()` 11 passed；后端/Ollama/定级 14 passed；`--no-vlm` 回归 6 passed；transformers 与 S-002 未验证 |
 | NL-08 | 003-grade-rank-report | 完成 | `grade()` R0–R7 单测 14 passed（`tests/test_grade.py`）；SQLite 定级/候选计数 8 passed（`tests/test_store.py`）；`derived` 断言与降级封顶生效 |
 | NL-09 | 003-grade-rank-report | 完成 | `rank()` 排序/预算单测 10 passed（`tests/test_rank.py`）；超预算提示与延迟项计数已接 store |
-| NL-10 | 003-grade-rank-report | 完成 | 简报单测 9 passed（`tests/test_report.py`）；渲染失败降级仅 JSON，合成批次端到端已出双文件；`GET /report` + 版本查询已接 |
+| NL-10 | 003-grade-rank-report | 完成 | 简报单测 9 passed（`tests/test_report.py`）；渲染失败降级仅 JSON，合成批次端到端已出双文件；真实 LLVIP 10 组（无 VLM）出 mid 31 / pending 19 + 双文件，两次 hash 一致；`GET /report` + 版本查询已接 |
 | NL-11 | 003-grade-rank-report | 完成 | 复核回写/版本化单测 9 passed（`tests/test_review.py`）；`report_v2` 不覆盖 `v1`；API 复核 12 passed，非法 verdict 422 不写库 |
 | NL-12 | 横切（001–004） | 完成 | `EvidenceStore` 寻址/穿越/符号链接防护 13 passed（`tests/test_evidence.py`）；证据 HTTP 200/404/穿越 6 passed（`tests/test_api.py`） |
 | NL-13 | 003-grade-rank-report | 完成 | 断点续跑 11 passed（`tests/test_checkpoint.py`）；三种降级演示 4 passed（`tests/test_degradation.py`）：关 VLM→`not_run` 规则仍定级、关融合→无 derived 仍出简报、截断尾行续跑；`--no-vlm` 回归 6 passed；任务队列/worker 30 passed（`tests/test_jobs.py`、`tests/test_worker.py`、`tests/test_jobs_api.py`），崩溃恢复只重跑 pending |
-| NL-14 | 005-web-workbench | 进行中 | 三个查询接口 + evidence/support 分组 + 四页静态壳 + 复核提交 + jobs 轮询与 `/job/{id}` 逐条详情；`tests/test_api.py` 28 passed、`tests/test_store.py` 14 passed、`node --test tests/web/logic.test.js` 11 passed；门禁 302 passed；人工清单与真实批次待补（见 005 规格 7.4） |
+| NL-14 | 005-web-workbench | 进行中 | 三个查询接口 + evidence/support 分组 + 四页静态壳 + 复核提交 + jobs 轮询与 `/job/{id}` 逐条详情；`tests/test_api.py` 28 passed、`tests/test_store.py` 14 passed、`node --test tests/web/logic.test.js` 11 passed；门禁 310 passed；人工清单与真实批次待补（见 005 规格 7.4） |
 | NL-15 | 未成规格 | 未做 | 等官方答复 |
 | NL-16 | 未成规格 | 未做 | P1 |
 

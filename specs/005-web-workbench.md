@@ -223,7 +223,7 @@ node --test tests/web/logic.test.js
 
 ### 7.2 结果
 
-- `bash scripts/check.sh`：`302 passed`，ruff 0，mypy 0，`web` 11 passed，`model-load` 因 S-001 跳过，退出 0。
+- `bash scripts/check.sh`：`310 passed`，ruff 0，mypy 0，`web` 11 passed，`model-load` 因 S-001 跳过，退出 0。
 - `tests/test_store.py`：批次列表/告警详情/复核历史用例通过；红：`AttributeError: 'BatchStore' object has no attribute 'list_batches'`。
 - `tests/test_api.py`：`/batches`、`/batches/{id}/alarms/{id}`、`/alarms/{id}`、`/alarms/{id}/reviews`、`/batches/{id}/reviews`、`report.md` 通过；红：新路由 404 `Not Found`。
 - 静态壳用例：`/`、`/batch/B1`、`/batch/B1/reviews`、`/alarm/AL-c1` 均 200 HTML；`/static/app.js` 200；`/api/v1/batches/B1/report` 仍返回 JSON 404；红：`web/ 静态壳必须存在`。
@@ -239,7 +239,7 @@ node --test tests/web/logic.test.js
 - 人工清单（7.4）未执行；canvas 框与原图的肉眼重合度、1280×800 布局仍需演示机确认。
 - 真实 10 组批次仍被 S-001 阻塞；当前用合成候选 + TestClient 走通接口与页面外壳。
 - 任务详情页已展示逐条 item 的状态/尝试/错误；真实工具耗时下的「执行中/可能已执行」文案仍待实测。
-- 门禁快照：`302 passed`、web `11 passed`、`model-load` 跳过。
+- 门禁快照：`310 passed`、web `11 passed`、`model-load` 跳过。
 - `vlm` 响应只有 `status`；分类/置信度/描述等字段待 004 元数据进库，页面不猜测。
 - 复核成功后重新拉取详情局部重绘，不做整页刷新；版本号与历史由服务端返回。
 
