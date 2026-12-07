@@ -140,13 +140,20 @@ GET  /api/v1/batches/{id}/evidence/{evidence_id}  -> 图片（白名单目录内
 ### 7.1 命令
 
 ```
-（待填）
+.venv/bin/pytest -q tests/test_pipeline.py tests/test_store.py tests/test_api.py
+.venv/bin/pytest -q tests/test_review.py
+bash scripts/check.sh
 ```
 
 ### 7.2 结果
 
 ```
-（待填：分级计数、入队条数、复核后版本变化）
+pipeline/store/api: 49 passed（合成 2 组配对 + 1 组缺路）
+  VLM confirm → 两候选均为 high，rank 入队 2 条
+  report counts.high=2，anomalies=[missing_vi]
+review: 9 passed；复核生成 report_v2，v1 保留
+check.sh: tests 298 passed，ruff 0，mypy 0，web 11；model-load 因 S-001 跳过
+真实 10 组与等级分布：未产出（002 候选依赖 YOLOX/S-001）
 ```
 
 ### 7.3 未完成与已知限制
