@@ -2,7 +2,7 @@
 
 - 状态：进行中（检测后端协议与不可用入口已定；YOLOX 权重/推理待 S-001）
 - 需求映射：`NL-04` / `NL-05`（覆盖到「候选表」，不含复核、定级）
-- 依赖：001（融合图与 `pairs.jsonl`）、D-006（双源独立性）
+- 依赖：001（融合图与 `pairs.jsonl`）、D-006（双源独立性）、D-014（检测后端可插拔）
 - 本切片不引入的新对象：`alarm`、`level`
 
 ## 1. 问题、目标、范围
@@ -81,6 +81,19 @@ load_calibration(path: Path | None) -> AssociateConfig
 
 产物：`<out>/candidates.jsonl`，一行一个候选。
 
+装配入口：
+
+```python
+build_candidates(pairs_path: Path, *, detector: Detector,
+                 config: AssociateConfig | None = None) -> CandidateBuild
+run_candidates(pairs_path: Path, out_dir: Path, *,
+               detector: Detector | None = None,
+               calibration_path: Path | None = None) -> CandidateOutcome
+```
+
+`run_candidates` 默认 `make_detector("yolox")`；不可用时退出 3、不写 `candidates.jsonl`。
+`detector` 注入只用于测试或显式换后端；CLI 不提供「假检测」开关。
+
 ### 3.3 外部服务
 
 | 服务 | 版本 | 备注 |
@@ -101,7 +114,7 @@ load_calibration(path: Path | None) -> AssociateConfig
 
 ## 5. 技术决策与风险
 
-- 决策：D-006（双源独立）、D-007（只信演示机数字）。
+- 决策：D-006（双源独立）、D-007（只信演示机数字）、D-014（检测后端可插拔，YOLOX 显式不可用）。
 - 风险：**两路分数不可比**。VI 与 IR 的置信度分布不同，`thr` 不能共用；校准未做之前，任何「一致性」结论都只能算实验。
 - 风险：仓库内的 `pipeline/detect.py` 面向训练/评估，输入是融合图 + 标签，直接拿来推理要改读图接口；改不动就换 YOLOX 官方实现，工时约 1 天。
 - 未验证假设：YOLOX 在 LLVIP 红外图上的召回；由 B1 对照实验关闭。
@@ -121,7 +134,9 @@ load_calibration(path: Path | None) -> AssociateConfig
 ### 7.1 命令
 
 ```
-.venv/bin/pytest -q tests/test_detect.py tests/test_calibration.py
+.venv/bin/pytest -q tests/test_detect.py tests/test_calibration.py tests/test_candidates.py
+.venv/bin/python -m nightlens.candidates --pairs /tmp/nightlens-llvip10/out-final-night/pairs.jsonl \
+  --out /tmp/nightlens-llvip10/cand-out
 bash scripts/check.sh
 ```
 
@@ -130,7 +145,9 @@ bash scripts/check.sh
 ```
 test_detect: 13 passed
 test_calibration: 17 passed
-check.sh: tests 287 passed, ruff 0, mypy 0, web 11, model-load skipped (S-001)
+test_candidates: 11 passed
+check.sh: tests 298 passed, ruff 0, mypy 0, web 11, model-load skipped (S-001)
+真实 pairs.jsonl: exit=3，detector_unavailable: YOLOX ... not wired；未创建输出目录
 candidates.jsonl: 未产出（YOLOX 权重/推理未接入）
 ```
 
@@ -138,7 +155,8 @@ candidates.jsonl: 未产出（YOLOX 权重/推理未接入）
 
 - 校准未做，阈值是默认值 → 所有等级结论在此阶段只能算实验；`load_calibration()` 已能读文件并只在显式 `"calibrated": true` 时标记已校准。
 - `detect()` 的封装、源路由、阈值校验与 IR 读图已实现并覆盖单测；YOLOX 权重/推理仍未接入（S-001），默认入口显式 `DetectorUnavailable`，未用其他模型冒充。
-- `associate()` 尚未接入 001 的 `pairs.jsonl`，校准配置也尚未传入批次。
+- `build_candidates()`/`run_candidates()` 已接入 001 的 `pairs.jsonl`、校准配置与三路检测（单路失败降级）；但默认 YOLOX 不可用，真实 `candidates.jsonl` 尚未产出。
+- 真实 LLVIP 10 组上跑 `python -m nightlens.candidates` 退出 3、不落半批产物（见 7.2）。
 
 ### 7.4 分任务证据
 
@@ -152,4 +170,7 @@ candidates.jsonl: 未产出（YOLOX 权重/推理未接入）
 | 6 全量门禁 | `bash scripts/check.sh` | tests 270 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
 | 6 校准配置读取 | `.venv/bin/pytest -q tests/test_calibration.py` | 17 passed；红：`ModuleNotFoundError: No module named 'nightlens.calibration'`；缺文件回退、显式 `calibrated`、未知键/非数值/NaN/越界/非对象 JSON 均报错 |
 | 6 全量门禁 | `bash scripts/check.sh` | tests 287 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
+| 9 候选装配 | `.venv/bin/pytest -q tests/test_candidates.py` | 11 passed；红：`ModuleNotFoundError: No module named 'nightlens.candidates'`；双源/单源/派生 only/拒绝对/缺融合证据/单路失败降级/校准阈值/契约 JSONL |
+| 9 真实 pairs 不可用路径 | `.venv/bin/python -m nightlens.candidates --pairs .../out-final-night/pairs.jsonl --out .../cand-out` | exit 3、`detector_unavailable`、未创建输出目录；不拿测试替身冒充生产候选 |
+| 9 全量门禁 | `bash scripts/check.sh` | tests 298 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
 
