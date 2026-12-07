@@ -33,7 +33,11 @@ def _pair(directory: Path, clip: str) -> None:
 
 
 def _records(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
 
 
 def test_fusion_off_still_grades_and_renders_report(tmp_path: Path) -> None:

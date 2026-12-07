@@ -182,7 +182,7 @@ def test_written_jsonl_matches_candidate_contract(tmp_path: Path) -> None:
     assert outcome.exit_code == 0
     rows = [
         json.loads(line)
-        for line in (tmp_path / "out" / "candidates.jsonl").read_text().splitlines()
+        for line in (tmp_path / "out" / "candidates.jsonl").read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
     assert len(rows) == 1

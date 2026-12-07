@@ -77,7 +77,7 @@ def _prepare(tmp_path: Path) -> tuple[Path, Path, Path, list[dict]]:
     out_dir = tmp_path / "out"
     outcome = run_report(pairs, candidates, out_dir, batch_id="B1")
     assert outcome.exit_code == 0
-    report = json.loads((out_dir / "report.json").read_text())
+    report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
     return pairs, candidates, out_dir, report["queue"]
 
 

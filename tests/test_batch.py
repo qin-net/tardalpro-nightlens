@@ -34,7 +34,11 @@ def _fuse(ir_path: Path, vi_path: Path) -> np.ndarray:
 
 
 def _records(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
 
 
 def test_scan_only_writes_pairs_and_manifest(tmp_path: Path) -> None:
@@ -55,7 +59,7 @@ def test_scan_only_writes_pairs_and_manifest(tmp_path: Path) -> None:
     assert records[0]["q_pair"] == "ok"
     assert records[0]["fused"] is False
     assert records[0]["evidence_id"] is None
-    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["runs"][0]["run_id"] == "run-1"
     assert manifest["runs"][0]["mode"] == "scan_only"
     assert manifest["runs"][0]["status"] == "partial"
@@ -102,7 +106,7 @@ def test_full_run_fuses_and_writes_evidence(tmp_path: Path) -> None:
     evidence_id = records[0]["evidence_id"]
     assert isinstance(evidence_id, str) and evidence_id.startswith("E")
     assert (tmp_path / "out" / "evidence" / f"{evidence_id}.png").is_file()
-    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
     run = manifest["runs"][0]
     assert run["status"] == "done"
     assert run["mode"] == "full"
@@ -120,7 +124,7 @@ def test_resume_does_not_duplicate_rows(tmp_path: Path) -> None:
     assert second.exit_code == 1
     records = _records(tmp_path / "out" / "pairs.jsonl")
     assert [record["clip_id"] for record in records] == ["camA_20261121T234000"]
-    runs = json.loads((tmp_path / "out" / "manifest.json").read_text())["runs"]
+    runs = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))["runs"]
     assert [run["run_id"] for run in runs] == ["run-1", "run-2"]
 
 
@@ -131,7 +135,7 @@ def test_scan_anomaly_makes_run_partial_and_is_recorded(tmp_path: Path) -> None:
     outcome = run_batch(tmp_path / "in", tmp_path / "out", scan_only=True)
 
     assert outcome.exit_code == 1
-    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
     anomalies = manifest["runs"][0]["anomalies"]
     assert anomalies == [
         {
@@ -204,7 +208,7 @@ def test_classical_backend_is_default_without_weights(tmp_path: Path) -> None:
     records = _records(tmp_path / "out" / "pairs.jsonl")
     assert records[0]["fused"] is True
     assert records[0]["fusion"] == "classical-laplacian"
-    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
     run = manifest["runs"][0]
     assert run["fusion"] == "classical-laplacian"
     assert run["weights"] == []
@@ -249,7 +253,7 @@ def test_tardal_backend_fuses_with_local_checkpoint(tmp_path: Path) -> None:
     records = _records(tmp_path / "out" / "pairs.jsonl")
     assert records[0]["fused"] is True
     assert records[0]["fusion"] == "tardal"
-    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["runs"][0]["fusion"] == "tardal"
     assert [item["status"] for item in manifest["runs"][0]["weights"]] == [
         "present",
@@ -283,10 +287,10 @@ def test_night_qc_profile_is_opt_in(tmp_path: Path) -> None:
     assert "too_dark_vi" not in night["reasons"]
 
     default_run = json.loads(
-        (tmp_path / "out-default" / "manifest.json").read_text()
+        (tmp_path / "out-default" / "manifest.json").read_text(encoding="utf-8")
     )["runs"][0]
     night_run = json.loads(
-        (tmp_path / "out-night" / "manifest.json").read_text()
+        (tmp_path / "out-night" / "manifest.json").read_text(encoding="utf-8")
     )["runs"][0]
     assert default_run["qc_profile"] == "default"
     assert night_run["qc_profile"] == "night"

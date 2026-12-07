@@ -113,7 +113,7 @@ def test_report_consumes_real_candidates_and_emits_evidence(tmp_path: Path) -> N
     outcome = run_report(pairs, candidates, tmp_path / "out", batch_id="B1")
 
     assert outcome.exit_code == 0
-    payload = json.loads((tmp_path / "out" / "report.json").read_text())
+    payload = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert payload["batch_id"] == "B1"
     assert payload["counts"]["mid"] == 1
     assert payload["counts"]["pending"] == 1
@@ -179,7 +179,7 @@ def test_candidate_without_pair_is_skipped_as_anomaly(tmp_path: Path) -> None:
     outcome = run_report(pairs, candidates, tmp_path / "out")
 
     assert outcome.exit_code == 0
-    payload = json.loads((tmp_path / "out" / "report.json").read_text())
+    payload = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert len(payload["queue"]) == 1
     assert any(
         anomaly["clip_id"] == "ghost"
@@ -228,7 +228,7 @@ def test_budget_keeps_all_graded_counts(tmp_path: Path, budget: int) -> None:
         pairs, candidates, tmp_path / "out", budget=budget
     )
 
-    payload = json.loads((tmp_path / "out" / "report.json").read_text())
+    payload = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert outcome.exit_code == 0
     assert payload["counts"]["mid"] == 2
     assert len(payload["queue"]) == min(budget, 2)

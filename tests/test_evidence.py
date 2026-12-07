@@ -51,7 +51,12 @@ def test_symlink_escape_is_rejected(tmp_path: Path) -> None:
     outside.write_bytes(b"not inside")
     crops = tmp_path / "crops"
     crops.mkdir()
-    (crops / "E0123456789abcdef.png").symlink_to(outside)
+    # Windows 普通用户默认无建符号链接权限（WinError 1314），此时无法构造
+    # 逃逸场景，跳过而非删除这条用例；symlink 防护本身不可放宽。
+    try:
+        (crops / "E0123456789abcdef.png").symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"cannot create symlink on this host: {exc}")
 
     store = EvidenceStore(crops)
 
