@@ -7,10 +7,10 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 002-detect-associate（检测入口、IR 读图、校准配置、候选装配已通；真实 YOLOX 与 10 组候选待 S-001） |
-| 下一个 | 无未阻塞功能项；等 S-001（TarDAL/YOLOX/演示机）、S-002（VLM 判别力）与 005 人工签字 |
-| 状态 | 不依赖外部实验的功能队列已清空；剩余均为阻塞项 |
-| 阻塞 | 001 TarDAL/演示机性能、002 真实检测与 10 组候选、003 任务 14、004 任务 17 依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
+| 当前切片 | 002-detect-associate（YOLOX 真实推理与 10 组候选已跑通；演示机性能、阈值校准与 IR 召回待 S-001/B1） |
+| 下一个 | 003 任务 14 的自动化部分：真实 10 组候选 → 裁剪/定级/排序/简报；人工复核仍阻塞 |
+| 状态 | 检测链路已解除阻塞；剩余为演示机、人工签字与外部实验 |
+| 阻塞 | 001 TarDAL/演示机性能；002 演示机性能与阈值校准；003 任务 14 人工复核、004 任务 17 依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
 
 ## 队列
 
@@ -21,10 +21,10 @@
 | 3 | 001 | `fuse()`：默认 classical Laplacian；TarDAL 正式入口（部分完成） | 无（TarDAL 需 S-001） |
 | 4 | 001 | CLI + `pairs.jsonl` + 断点续跑 | 2、3 |
 | 5 | 001 | LLVIP 10 组跑通 + 第一份 manifest | 完成（2026-12-07，classical + night 档） |
-| 6 | 002 | `detect()` 封装 + 一致性单测 | 完成（入口/读图/校验；YOLOX 权重待 S-001） |
+| 6 | 002 | `detect()` 封装 + 一致性单测 | 完成（协议/读图/校验 + 真实 YOLOX-S 离线推理，D-015） |
 | 7 | 002 | 红外预处理固定 + 断言 | 6 |
 | 8 | 002 | `associate()` + 三个合成用例 | 6 |
-| 9 | 002 | 接 001 产物，出 `candidates.jsonl` | 完成（装配/降级/校准接入；真实检测待 S-001） |
+| 9 | 002 | 接 001 产物，出 `candidates.jsonl` | 完成（真实 YOLOX 10 组 → 50 候选；D-015） |
 | 10 | 003 | `grade()` + 断言 + 8 条规则单测 | 9 |
 | 11 | 003 | `rank()` + 预算与超预算提示 | 10 |
 | 12 | 003 | 模板简报 + 渲染失败降级 | 11 |
@@ -95,8 +95,11 @@
 - 002 / 任务 6：`Detector` 协议 + `detect()` 源/阈值校验 + YOLOX 显式不可用入口 + IR 固定读图（`tests/test_detect.py` 13 passed；红：`ModuleNotFoundError: nightlens.detect`；门禁 270 passed）。真实推理仍待 YOLOX 权重。
 - 002 / 任务 6 校准：`load_calibration()` 缺文件回退默认且 `calibrated=False`，只认显式 `true`；未知键/非数值/NaN/越界/非对象 JSON 报错（`tests/test_calibration.py` 17 passed；门禁 287 passed）。
 - 002 / 任务 9：`build_candidates()`/`run_candidates()` 接 001 `pairs.jsonl`、三路检测、校准与单路降级；默认 YOLOX 不可用退出 3、不落产物（`tests/test_candidates.py` 11 passed；门禁 298 passed；D-014）。
+- 002 / 任务 6+9（真实 YOLOX）：官方 Apache-2.0 实现 vendored（commit `6ddff48`）+ 离线权重（sha256 `f55ded71…`），本地 letterbox/后处理/COCO 映射，缺运行时或权重仍显式退出 3；`tests/test_detect.py` 16 passed，真实 10 组 → 50 候选（单源 41 / 双源 9），三次运行 hash 一致；门禁 302 passed；D-015。Mac CPU 仅跑通，不出性能结论。
 
 ## 上次更新
 
 2026-12-07：002 可离线部分收尾（入口/IR 读图/校准/候选装配，D-014），门禁 298 passed。同时补齐 003 的 7.1/7.2 实跑证据（合成 2+1 组：high×2、入队 2、report counts 与 anomalies 正确；review 9 passed），更新 004/005 门禁快照与 004 的 CLI 说明。功能队列中不依赖 S-001/S-002/演示机的项已清空；下一步需外部条件或人工签字。
+
+2026-12-07（续）：接入真实 YOLOX-S（vendored Apache-2.0 + 离线权重，D-015），本地预处理/后处理/COCO 映射；LLVIP night 10 组产出 50 候选（单源 41 / 双源 9），三次 hash 一致，50 候选经 003 胶水得 mid 31 / pending 19。门禁 302 passed。下一步：003 任务 14 自动化部分（真实候选 → 裁剪/定级/排序/简报），人工复核仍阻塞。
 

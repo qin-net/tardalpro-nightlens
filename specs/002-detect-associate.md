@@ -1,6 +1,6 @@
 # 002 双源检测与跨源关联
 
-- 状态：进行中（检测后端协议与不可用入口已定；YOLOX 权重/推理待 S-001）
+- 状态：进行中（YOLOX 真实推理已接入并在 Mac CPU 上跑通 10 组；演示机性能、阈值校准与 IR 召回待 S-001/B1）
 - 需求映射：`NL-04` / `NL-05`（覆盖到「候选表」，不含复核、定级）
 - 依赖：001（融合图与 `pairs.jsonl`）、D-006（双源独立性）、D-014（检测后端可插拔）
 - 本切片不引入的新对象：`alarm`、`level`
@@ -75,7 +75,8 @@ associate(vi_boxes: list[Box], ir_boxes: list[Box], fused_boxes: list[Box]) -> l
 load_calibration(path: Path | None) -> AssociateConfig
 ```
 
-`detector` 仅用于测试或显式注入后端；默认 `make_detector("yolox")` 当前 `available=False`，
+`detector` 仅用于测试或显式注入后端；默认 `make_detector("yolox")` 使用
+`weights/v1/yolox_s.pth`（离线），缺失运行时或权重时 `available=False`，
 `detect()` 抛 `DetectorUnavailable`，不回退到其他模型。IR 读图统一走 `load_for_detection()`。
 `load_calibration()` 缺失文件返回默认值且 `calibrated=False`；未知键、非数值、越界值报 `ValueError`。
 
@@ -88,17 +89,21 @@ build_candidates(pairs_path: Path, *, detector: Detector,
                  config: AssociateConfig | None = None) -> CandidateBuild
 run_candidates(pairs_path: Path, out_dir: Path, *,
                detector: Detector | None = None,
-               calibration_path: Path | None = None) -> CandidateOutcome
+               calibration_path: Path | None = None,
+               weights_path: Path | None = None,
+               device: str | None = None) -> CandidateOutcome
 ```
 
 `run_candidates` 默认 `make_detector("yolox")`；不可用时退出 3、不写 `candidates.jsonl`。
 `detector` 注入只用于测试或显式换后端；CLI 不提供「假检测」开关。
+CLI 额外接受 `--weights` 与 `--device {cpu,cuda}`，默认权重相对仓库路径，全程不下载。
 
 ### 3.3 外部服务
 
 | 服务 | 版本 | 备注 |
 |---|---|---|
-| YOLOX-S 或 `module/detect` 的 yolov5s | 权重 sha256 待填 | Apache-2.0（YOLOX）；若沿用仓库内的 yolov5 实现需核对许可 |
+| YOLOX-S（vendored） | commit `6ddff48`，COCO 80 类 | Apache-2.0；`vendor/yolox/` 原样保留，见 D-015 |
+| `yolox_s.pth` | 72,089,125 字节，sha256 `f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30` | 离线放 `weights/v1/`，gitignore；缺失时显式不可用 |
 | `calibration.json` | 001 产出 | 缺失时 `calibrated=false` |
 
 ## 4. 验收标准
@@ -110,14 +115,14 @@ run_candidates(pairs_path: Path, out_dir: Path, *,
 - Given 三路都有框，When 关联，Then `n_independent` 仍为 2，`derived.fused=true`。
 - Given `calibration.json` 缺失，When 跑，Then 产物标 `calibrated=false`，不报错、不阻断。
 - 一致性：同一输入连跑两次，候选数与框坐标一致（检测为 eval 模式，无随机性）。
-- 性能：单对三路 ≤ 600 ms（**未验证**）。
+- 性能：单对三路 ≤ 600 ms（**未验证**；Mac CPU 只做跑通，不作为演示机结论）。
 
 ## 5. 技术决策与风险
 
-- 决策：D-006（双源独立）、D-007（只信演示机数字）、D-014（检测后端可插拔，YOLOX 显式不可用）。
+- 决策：D-006（双源独立）、D-007（只信演示机数字）、D-014（检测后端可插拔）、D-015（YOLOX vendored/离线/仅跑通）。
 - 风险：**两路分数不可比**。VI 与 IR 的置信度分布不同，`thr` 不能共用；校准未做之前，任何「一致性」结论都只能算实验。
-- 风险：仓库内的 `pipeline/detect.py` 面向训练/评估，输入是融合图 + 标签，直接拿来推理要改读图接口；改不动就换 YOLOX 官方实现，工时约 1 天。
-- 未验证假设：YOLOX 在 LLVIP 红外图上的召回；由 B1 对照实验关闭。
+- 风险：YOLOX 在 LLVIP 红外图上的召回未验证；由 B1 对照实验关闭。当前 IR 输入为单通道复制三通道，未针对红外微调。
+- 风险：依赖 vendored 代码与权重 hash；升级版本时必须同步 `SOURCE_COMMIT`、权重 sha256 和 COCO 类别顺序。
 
 ## 6. 实施计划
 
@@ -136,27 +141,36 @@ run_candidates(pairs_path: Path, out_dir: Path, *,
 ```
 .venv/bin/pytest -q tests/test_detect.py tests/test_calibration.py tests/test_candidates.py
 .venv/bin/python -m nightlens.candidates --pairs /tmp/nightlens-llvip10/out-final-night/pairs.jsonl \
-  --out /tmp/nightlens-llvip10/cand-out
+  --out /tmp/nightlens-llvip10/candidates-yolox --weights weights/v1/yolox_s.pth --device cpu \
+  --calibration /tmp/nightlens-llvip10/out-final-night/calibration.json
 bash scripts/check.sh
 ```
 
 ### 7.2 结果
 
 ```
-test_detect: 13 passed
+test_detect: 16 passed（含真实权重空图确定性用例）
 test_calibration: 17 passed
 test_candidates: 11 passed
-check.sh: tests 298 passed, ruff 0, mypy 0, web 11, model-load skipped (S-001)
-真实 pairs.jsonl: exit=3，detector_unavailable: YOLOX ... not wired；未创建输出目录
-candidates.jsonl: 未产出（YOLOX 权重/推理未接入）
+check.sh: tests 302 passed, ruff 0, mypy 0, web 11, model-load skipped (S-001)
+真实 pairs.jsonl（night 档 10 组）: exit=0，done: 50 candidate(s) from 10 pair(s)
+候选分布: n_independent=1 ×41 / =2 ×9；support ir ×23、vi ×18、vi+ir ×9
+derived.fused: true ×36 / false ×14；calibrated=false（未校准）
+类别: person 33、car 8、motorcycle 8、bicycle 7、suitcase 2、truck 1
+确定性: 同输入三次运行 candidates.jsonl sha256 均为
+  ab6958a92f7d546d5e28eeda3b960afd0cca3e6f8b2e0b9f02ef02af08ac9e60
+003 胶水 smoke: 50 候选 → to_grade_candidate()/grade()（无 VLM）= mid 31 / pending 19
 ```
+
+Mac CPU 只验证真实闭环；**不记录、不引用耗时/显存/召回性能结论**（D-015，等 S-001/B1）。
 
 ### 7.3 未完成与已知限制
 
 - 校准未做，阈值是默认值 → 所有等级结论在此阶段只能算实验；`load_calibration()` 已能读文件并只在显式 `"calibrated": true` 时标记已校准。
-- `detect()` 的封装、源路由、阈值校验与 IR 读图已实现并覆盖单测；YOLOX 权重/推理仍未接入（S-001），默认入口显式 `DetectorUnavailable`，未用其他模型冒充。
-- `build_candidates()`/`run_candidates()` 已接入 001 的 `pairs.jsonl`、校准配置与三路检测（单路失败降级）；但默认 YOLOX 不可用，真实 `candidates.jsonl` 尚未产出。
-- 真实 LLVIP 10 组上跑 `python -m nightlens.candidates` 退出 3、不落半批产物（见 7.2）。
+- YOLOX 已真实接入：vendored 官方实现 + 离线权重，缺失运行时/权重时仍显式 `DetectorUnavailable`，不回退其他模型（D-015）。
+- IR 单路候选占 23/50，双源仅 9/50；这是未校准阈值与 COCO 模型在红外图上的表现，不能当作召回结论。
+- 性能、显存与演示机一致性仍待 S-001；性能项仍未验证。
+- 真实 003 端到端目前只做了库级胶水 smoke，未跑 VLM、未做人工复核。
 
 ### 7.4 分任务证据
 
@@ -173,4 +187,9 @@ candidates.jsonl: 未产出（YOLOX 权重/推理未接入）
 | 9 候选装配 | `.venv/bin/pytest -q tests/test_candidates.py` | 11 passed；红：`ModuleNotFoundError: No module named 'nightlens.candidates'`；双源/单源/派生 only/拒绝对/缺融合证据/单路失败降级/校准阈值/契约 JSONL |
 | 9 真实 pairs 不可用路径 | `.venv/bin/python -m nightlens.candidates --pairs .../out-final-night/pairs.jsonl --out .../cand-out` | exit 3、`detector_unavailable`、未创建输出目录；不拿测试替身冒充生产候选 |
 | 9 全量门禁 | `bash scripts/check.sh` | tests 298 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
+| 6 真实 YOLOX 推理 | `.venv/bin/pytest -q tests/test_detect.py` | 16 passed；红：`ImportError: DEFAULT_YOLOX_WEIGHTS`；letterbox 114/比例、COCO 顺序、缺权重显式不可用、真实权重空图两次均为 `[]` |
+| 6 全量门禁 | `bash scripts/check.sh` | tests 302 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
+| 9 真实 10 组候选 | `.venv/bin/python -m nightlens.candidates --pairs .../out-final-night/pairs.jsonl --out .../candidates-yolox --weights weights/v1/yolox_s.pth --device cpu --calibration .../calibration.json` | exit 0，10 组 → 50 候选（单源 41 / 双源 9），未校准；Mac CPU 仅跑通 |
+| 9 确定性 | 同命令连跑 3 次 + `shasum -a 256` | 三次 `candidates.jsonl` hash 一致（`ab6958a9…`） |
+| 9→003 胶水 | 50 候选经 `to_grade_candidate()`/`grade()`（无 VLM） | mid 31 / pending 19；未做 VLM 与人工复核 |
 

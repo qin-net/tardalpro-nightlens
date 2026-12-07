@@ -187,11 +187,13 @@ def run_candidates(
     detector: Detector | None = None,
     calibration_path: Path | None = None,
     config: AssociateConfig | None = None,
+    weights_path: Path | None = None,
+    device: str | None = None,
 ) -> CandidateOutcome:
     if not Path(pairs_path).is_file():
         return CandidateOutcome(2, "未找到 pairs.jsonl")
 
-    selected = detector or make_detector()
+    selected = detector or make_detector(weights=weights_path, device=device)
     if not selected.available:
         reason = getattr(
             selected,
@@ -228,10 +230,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--calibration", type=Path, default=None)
     parser.add_argument(
+        "--weights",
+        type=Path,
+        default=None,
+        help="YOLOX 权重路径；默认 weights/v1/yolox_s.pth（离线提供）",
+    )
+    parser.add_argument(
+        "--device",
+        choices=("cpu", "cuda"),
+        default=None,
+        help="推理设备；默认有 CUDA 用 CUDA，否则 CPU",
+    )
+    parser.add_argument(
         "--detector",
         choices=("yolox",),
         default="yolox",
-        help="检测后端；当前 YOLOX 运行时未接入，会退出 3",
+        help="检测后端；YOLOX 权重或运行时缺失时退出 3",
     )
     args = parser.parse_args(argv)
 
@@ -239,6 +253,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.pairs,
         args.out,
         calibration_path=args.calibration,
+        weights_path=args.weights,
+        device=args.device,
     )
     print(outcome.message, file=sys.stderr)
     return outcome.exit_code

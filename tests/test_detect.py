@@ -6,8 +6,12 @@ import pytest
 
 from nightlens.associate import Box
 from nightlens.detect import (
+    DEFAULT_YOLOX_WEIGHTS,
     DetectorUnavailable,
+    YoloXDetector,
+    coco_name,
     detect,
+    letterbox,
     load_for_detection,
     make_detector,
 )
@@ -79,13 +83,14 @@ def test_detect_rejects_threshold_outside_unit_range(tmp_path: Path, thr: float)
         detect(_color(tmp_path), "vi", thr, detector=_FixedDetector())
 
 
-def test_default_yolox_backend_is_explicitly_unavailable(tmp_path: Path) -> None:
-    backend = make_detector()
+def test_default_yolox_backend_reports_missing_weights(tmp_path: Path) -> None:
+    backend = make_detector(weights=tmp_path / "absent.pth")
 
     assert backend.name == "yolox"
     assert backend.available is False
-    with pytest.raises(DetectorUnavailable, match="YOLOX"):
-        detect(_color(tmp_path), "vi", 0.3)
+    assert "weights" in backend.unavailable_reason.lower()
+    with pytest.raises(DetectorUnavailable, match="weights"):
+        detect(_color(tmp_path), "vi", 0.3, detector=backend)
 
 
 def test_unknown_backend_is_rejected() -> None:
@@ -116,3 +121,45 @@ def test_visible_and_fused_inputs_keep_color_channels(tmp_path: Path, source: st
 def test_unreadable_input_raises_file_not_found(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_for_detection(tmp_path / "missing.png", "vi")
+
+
+def test_letterbox_pads_to_square_with_114_and_keeps_ratio() -> None:
+    image = np.full((480, 640, 3), 200, dtype=np.uint8)
+
+    padded, ratio = letterbox(image, (640, 640))
+
+    assert padded.shape == (640, 640, 3)
+    assert ratio == pytest.approx(1.0)
+    assert np.array_equal(padded[:480, :640], image)
+    assert np.all(padded[480:, :] == 114)
+
+
+def test_letterbox_downscales_wide_image_keeping_aspect() -> None:
+    image = np.full((1080, 1920, 3), 7, dtype=np.uint8)
+
+    padded, ratio = letterbox(image, (640, 640))
+
+    assert padded.shape == (640, 640, 3)
+    assert ratio == pytest.approx(640 / 1920)
+    assert np.all(padded[int(1080 * ratio) + 1 :, :] == 114)
+
+
+def test_coco_class_names_match_official_order() -> None:
+    assert coco_name(0) == "person"
+    assert coco_name(2) == "car"
+    assert coco_name(79) == "toothbrush"
+
+
+@pytest.mark.skipif(
+    not DEFAULT_YOLOX_WEIGHTS.is_file(), reason="offline YOLOX weights not present"
+)
+def test_real_yolox_backend_is_available_and_deterministic_on_blank(tmp_path: Path) -> None:
+    image = _write(tmp_path, "blank.png", np.zeros((480, 640, 3), dtype=np.uint8))
+    backend = YoloXDetector(weights_path=DEFAULT_YOLOX_WEIGHTS, device="cpu")
+
+    assert backend.available is True
+    first = detect(image, "vi", 0.5, detector=backend)
+    second = detect(image, "vi", 0.5, detector=backend)
+
+    assert first == second
+    assert first == []

@@ -19,6 +19,14 @@ dev = [
     "mypy>=1.10",
     "httpx2>=0.1",
 ]
+# 检测后端可选依赖：不装也不影响 001/003/005；YOLOX 运行时缺失时显式不可用。
+detect = [
+    "loguru>=0.7",
+    "psutil>=5.9",
+    "tabulate>=0.9",
+    "torch>=2.2",
+    "torchvision>=0.17",
+]
 
 [tool.uv]
 package = false
@@ -30,6 +38,8 @@ pythonpath = ["."]
 [tool.ruff]
 target-version = "py310"
 line-length = 100
+# 第三方 YOLOX 原样 vendored，不按本仓库风格改写；权重与参考克隆也不参与 lint。
+exclude = ["vendor", "weights", ".ref"]
 
 [tool.mypy]
 python_version = "3.10"

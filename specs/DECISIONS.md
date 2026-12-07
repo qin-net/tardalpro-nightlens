@@ -114,3 +114,12 @@
 - **背景**：002 的 `detect()` 依赖 YOLOX 权重与运行时，S-001 未关闭；但候选装配（接 001 `pairs.jsonl`、三路检测、关联）可以先实现并用注入后端验证。若为了「先跑通」临时塞一个经典检测或随机框，产物会看起来像检测结果，后续所有一致性/定级结论都会被污染。
 - **决定**：新增 `Detector` 协议与 `nightlens/detect.py`。默认 `yolox` 入口 `available=False`，`detect()`/`run_candidates` 显式返回 `detector_unavailable`（CLI 退出 3，不写半批产物）；`detector=` 参数只用于测试或显式换后端，生产 CLI 不提供「假检测」开关。校准文件缺失时默认阈值 + `calibrated=False`，只有显式 `"calibrated": true` 才算校准过。
 - **后果**：`candidates.jsonl` 在 YOLOX 接入前不会产出；材料不得引用任何候选/一致性数字。接入时只实现 `YoloXDetector.detect`，candidates/associate/校准选择逻辑不变。S-001 负责补齐权重、耗时与显存证据。
+
+
+---
+
+## D-015 YOLOX 官方实现 vendored，权重离线放置，只做 Mac CPU 跑通验证
+
+- **背景**：D-014 留出的 `YoloXDetector` 需要真实推理。仓库原有 `pipeline/detect.py` 面向训练/评估，且无现成权重；官方 YOLOX 为 Apache-2.0，和 TarDAL 的 GPL-3.0 隔离。演示机未就绪（S-001），但 Mac CPU 可以先验证预处理、后处理、类别映射与候选装配是否真实闭环。
+- **决定**：把官方 YOLOX（commit `6ddff4824372906469a7fae2dc3206c7aa4bbaee`）的 `yolox/` 包与 `exps/default/yolox_s.py` 原样放入 `vendor/yolox/`，保留 `LICENSE` 与 `SOURCE_COMMIT`；权重 `yolox_s.pth`（72,089,125 字节，sha256 `f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30`）放 `weights/v1/` 且 gitignore，运行时**不下载**。预处理在 `nightlens/detect.py` 本地实现（BGR、letterbox 114、CHW float32、比例还原），不导入 `yolox.data`（会拉 pycocotools）；COCO 80 类名复制到本仓库。torch/torchvision 等只在 `detect` 可选依赖组，缺失时后端显式不可用。
+- **后果**：Mac CPU 上 10 组 LLVIP 已跑通（50 候选，单源 41 / 双源 9），但**不记录/不引用性能结论**——耗时、显存与召回只在 S-001 演示机或 B1 对照实验里给。若后续升级 YOLOX 版本，必须同步 `SOURCE_COMMIT`、权重 hash 与类别顺序；任何离线权重缺失都必须继续退出 3，不得静默换模型。

@@ -5,6 +5,7 @@ import pytest
 
 from nightlens.associate import AssociateConfig, Box
 from nightlens.candidates import build_candidates, main, run_candidates
+from nightlens.detect import YoloXDetector
 
 
 class _StubDetector:
@@ -154,10 +155,11 @@ def test_calibration_thresholds_are_passed_and_recorded(tmp_path: Path) -> None:
     assert build.calibrated is True
 
 
-def test_default_detector_unavailable_exits_3_without_output(tmp_path: Path) -> None:
+def test_unavailable_detector_exits_3_without_output(tmp_path: Path) -> None:
     pairs = _pairs_file(tmp_path, [_row()])
+    detector = YoloXDetector(weights_path=tmp_path / "absent.pth")
 
-    outcome = run_candidates(pairs, tmp_path / "out")
+    outcome = run_candidates(pairs, tmp_path / "out", detector=detector)
 
     assert outcome.exit_code == 3
     assert "detector_unavailable" in outcome.message
@@ -195,7 +197,16 @@ def test_written_jsonl_matches_candidate_contract(tmp_path: Path) -> None:
 def test_cli_reports_detector_unavailable(tmp_path: Path, capsys) -> None:
     pairs = _pairs_file(tmp_path, [_row()])
 
-    code = main(["--pairs", str(pairs), "--out", str(tmp_path / "out")])
+    code = main(
+        [
+            "--pairs",
+            str(pairs),
+            "--out",
+            str(tmp_path / "out"),
+            "--weights",
+            str(tmp_path / "absent.pth"),
+        ]
+    )
 
     assert code == 3
     assert "detector_unavailable" in capsys.readouterr().err
