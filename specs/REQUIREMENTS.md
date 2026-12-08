@@ -18,6 +18,6 @@
 | NL-12 | 横切（001–004） | 完成 | `EvidenceStore` 寻址/穿越/符号链接防护 13 passed（`tests/test_evidence.py`）；证据 HTTP 200/404/穿越 6 passed（`tests/test_api.py`） |
 | NL-13 | 003-grade-rank-report | 完成 | 断点续跑 11 passed（`tests/test_checkpoint.py`）；三种降级演示 4 passed（`tests/test_degradation.py`）：关 VLM→`not_run` 规则仍定级、关融合→无 derived 仍出简报、截断尾行续跑；`--no-vlm` 回归 6 passed；任务队列/worker 30 passed（`tests/test_jobs.py`、`tests/test_worker.py`、`tests/test_jobs_api.py`），崩溃恢复只重跑 pending |
 | NL-14 | 005-web-workbench | 进行中 | 三个查询接口 + evidence/support 分组 + 四页静态壳 + 复核提交 + jobs 轮询与 `/job/{id}` 逐条详情；`tests/test_api.py` 28 passed、`tests/test_store.py` 14 passed、`node --test tests/web/logic.test.js` 11 passed；门禁 317 passed；真实 10 组批次已入 SQLite 并经 API 完成列表/简报/详情/证据/复核；人工视觉清单待签字（见 005 规格 7.4） |
-| NL-15 | 007-mobile-client | 未做 | 规格已写（2026-12-07，D-016 局域网 + token）；手机目前无法访问服务（`validate_host` 只允许回环）；形态待 G3 |
+| NL-15 | 007-mobile-client | 进行中 | 局域网入口 `validate_host(0.0.0.0, token)` + Bearer 中间件（`/api/v1/*` 401、`POST /grade` 403）+ 手机 720px 单列/44px/访问码入口；`tests/test_api.py` 33 passed、web 14 passed、门禁 338 passed；真实 0.0.0.0 curl 冒烟 401/401/200/403；真实手机热点「打开 → 看三图 → 确认 → v2」待演示机（见 007 规格 7.3） |
 | NL-16 | 未成规格 | 未做 | P1 |
 

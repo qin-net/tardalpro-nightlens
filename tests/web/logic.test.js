@@ -74,6 +74,39 @@ test("hidden error bar is actually hidden by CSS", () => {
   assert.match(css, /\.error-bar\[hidden\]\s*\{[^}]*display:\s*none/);
 });
 
+test("mobile layout is single column with 44px touch targets", () => {
+  const css = fs.readFileSync(
+    path.join(__dirname, "../../web/style.css"),
+    "utf8"
+  );
+  const mobile = css.slice(css.indexOf("@media (max-width: 720px)"));
+
+  assert.ok(mobile.length > 0);
+  assert.match(
+    mobile,
+    /\.review-form[^{]*\{[^}]*grid-template-columns:\s*1fr/
+  );
+  assert.match(
+    mobile,
+    /\.evidence-grid[^{]*\{[^}]*grid-template-columns:\s*1fr/
+  );
+  assert.match(mobile, /min-height:\s*44px/);
+});
+
+test("app sends the access token and offers a token gate", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "../../web/app.js"),
+    "utf8"
+  );
+
+  assert.match(
+    app,
+    /config\.headers\.Authorization\s*=\s*"Bearer "\s*\+\s*accessToken/
+  );
+  assert.match(app, /sessionStorage/);
+  assert.match(app, /需要访问码/);
+});
+
 test("vlm states use three distinct texts", () => {
   const labels = ["not_run", "unknown", "skipped_budget"].map(L.vlmLabel);
 

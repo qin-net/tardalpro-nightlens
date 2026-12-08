@@ -9,6 +9,27 @@
   const status = document.getElementById("status");
   let flash = null;
   let jobsPoll = null;
+  let accessToken = readToken();
+
+  function readToken() {
+    try {
+      return sessionStorage.getItem("nightlens_token") || "";
+    } catch (error) {
+      return "";
+    }
+  }
+
+  function saveToken(value) {
+    try {
+      if (value) {
+        sessionStorage.setItem("nightlens_token", value);
+      } else {
+        sessionStorage.removeItem("nightlens_token");
+      }
+    } catch (error) {
+      /* 隐私模式下 sessionStorage 可能不可写，仍允许本次页面使用。 */
+    }
+  }
 
   function stopJobsPolling() {
     if (jobsPoll !== null) {
@@ -26,10 +47,15 @@
   }
 
   async function api(path, options) {
-    const response = await fetch(path, {
-      headers: { Accept: "application/json" },
-      ...(options || {}),
-    });
+    const config = { ...(options || {}) };
+    config.headers = {
+      Accept: "application/json",
+      ...(config.headers || {}),
+    };
+    if (accessToken) {
+      config.headers.Authorization = "Bearer " + accessToken;
+    }
+    const response = await fetch(path, config);
     let body = null;
     const contentType = response.headers.get("content-type") || "";
     if (contentType.indexOf("application/json") >= 0) {
@@ -37,6 +63,10 @@
     }
     if (!response.ok) {
       const detail = body && body.detail ? body.detail : response.statusText;
+      if (response.status === 401) {
+        accessToken = "";
+        saveToken("");
+      }
       throw new ApiError(response.status, detail);
     }
     return body;
@@ -82,6 +112,40 @@
     view.replaceChildren(el("p", "empty", message));
   }
 
+  function tokenGate(message) {
+    stopJobsPolling();
+    setStatus("需要访问码");
+    document.title = "需要访问码 · 夜瞳 NightLens";
+    const form = el("form", "token-form");
+    const label = el("label", undefined, "访问码");
+    const input = el("input");
+    input.type = "password";
+    input.name = "token";
+    input.autocomplete = "off";
+    input.required = true;
+    input.placeholder = "输入演示机启动时打印的访问码";
+    label.append(input);
+    const submit = el("button", "primary", "进入");
+    submit.type = "submit";
+    const result = el("p", "review-result", message || "");
+    form.append(label, submit, result);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const value = input.value.trim();
+      if (!value) {
+        return;
+      }
+      accessToken = value;
+      saveToken(value);
+      render();
+    });
+    view.replaceChildren(
+      heading("需要访问码"),
+      el("p", "muted", "手机与演示机需在同一局域网。访问码由演示机启动时打印。"),
+      form
+    );
+  }
+
   function heading(text) {
     return el("h1", "page-title", text);
   }
@@ -121,7 +185,9 @@
       body.append(row);
     });
     node.append(body);
-    return node;
+    const scroll = el("div", "table-scroll");
+    scroll.append(node);
+    return scroll;
   }
 
   function countStrip(counts) {
@@ -536,8 +602,12 @@
         setStatus("复核已写入 · 报告 v" + outcome.report_version);
         await render();
       } catch (error) {
+        if (error instanceof ApiError && error.httpStatus === 401) {
+          tokenGate("访问码已失效，请重新输入。");
+          return;
+        }
         showError(error);
-        result.textContent = "";
+        result.textContent = "未提交，请重试";
         submit.disabled = false;
         submit.textContent = "提交复核";
       }
@@ -856,6 +926,10 @@
         empty("页面不存在。返回任务列表。");
       }
     } catch (error) {
+      if (error instanceof ApiError && error.httpStatus === 401) {
+        tokenGate("需要访问码或访问码不正确，请重试。");
+        return;
+      }
       setStatus("请求失败");
       showError(error);
       view.replaceChildren();

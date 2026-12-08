@@ -192,6 +192,11 @@ h2 {
   color: var(--normal);
 }
 
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 table.grid {
   width: 100%;
   border-collapse: collapse;
@@ -336,6 +341,10 @@ table.grid tbody tr:hover {
   padding-left: 22px;
 }
 
+.reasons li {
+  overflow-wrap: anywhere;
+}
+
 .alarm-summary {
   display: flex;
   align-items: center;
@@ -449,3 +458,93 @@ button.primary:disabled {
 .exports {
   margin-top: 20px;
 }
+
+.token-form {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.token-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 12px 16px;
+  }
+
+  .status {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  .nav a,
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  main {
+    padding: 16px 14px 48px;
+  }
+
+  .page-title {
+    font-size: 21px;
+  }
+
+  .counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .table-scroll {
+    margin-right: -14px;
+  }
+
+  table.grid {
+    min-width: 680px;
+  }
+
+  table.grid th,
+  table.grid td {
+    white-space: nowrap;
+  }
+
+  .evidence-grid,
+  .review-form,
+  .token-form {
+    grid-template-columns: 1fr;
+  }
+
+  .review-form textarea {
+    grid-column: auto;
+  }
+
+  .alarm-summary {
+    flex-wrap: wrap;
+  }
+
+  .breadcrumb {
+    overflow-wrap: anywhere;
+  }
+
+  button.primary,
+  select,
+  textarea,
+  input,
+  .link-button {
+    min-height: 44px;
+  }
+}
+

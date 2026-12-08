@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import hmac
+import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.responses import Response
 
 from nightlens.evidence import EvidenceStore
 from nightlens.ingest import scan_pairs
@@ -62,14 +65,22 @@ class JobIn(BaseModel):
 
 
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+LAN_BIND_HOST = "0.0.0.0"
+GRADE_PATH = re.compile(r"^/api/v1/batches/[^/]+/grade/?$")
 DEFAULT_WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
-def validate_host(host: str) -> str:
-    """P0 只允许本机访问，不允许 0.0.0.0 暴露到局域网。"""
-    if host not in LOOPBACK_HOSTS:
-        raise ValueError(f"HTTP service must bind loopback, got {host!r}")
-    return host
+def validate_host(host: str, token: str | None = None) -> str:
+    """默认只允许本机；局域网监听必须同时提供一次性 token。"""
+    if host in LOOPBACK_HOSTS:
+        return host
+    if host == LAN_BIND_HOST:
+        if not token or not token.strip():
+            raise ValueError("binding 0.0.0.0 requires a non-empty --token")
+        return host
+    raise ValueError(
+        f"HTTP service must bind loopback or 0.0.0.0 with --token, got {host!r}"
+    )
 
 
 def parse_batch_roots(values: Sequence[str]) -> dict[str, Path]:
@@ -88,10 +99,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--batch-root", action="append", default=[])
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--token",
+        default=None,
+        help="one-shot access token; required when --host is 0.0.0.0",
+    )
+    parser.add_argument(
+        "--allow-lan",
+        action="store_true",
+        help="allow LAN clients (implied by --host 0.0.0.0)",
+    )
     args = parser.parse_args(argv)
 
+    token = args.token.strip() if args.token is not None else None
+    if not token:
+        token = None
     try:
-        host = validate_host(args.host)
+        host = validate_host(args.host, token=token)
         roots = parse_batch_roots(args.batch_root)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
@@ -100,7 +124,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     store = BatchStore(args.state)
     jobs = JobStore(args.state)
     Worker(jobs).start()
-    app = create_app(roots, store, job_store=jobs)
+    app = create_app(roots, store, job_store=jobs, auth_token=token)
+    print(f"NightLens API listening on http://{host}:{args.port}", file=sys.stderr)
+    if token is not None:
+        print(f"access token: {token}", file=sys.stderr)
     import uvicorn
 
     uvicorn.run(app, host=host, port=args.port)
@@ -114,10 +141,37 @@ def create_app(
     web_dir: Path | None = None,
     job_store: JobStore | None = None,
     registry: ToolRegistry | None = None,
+    auth_token: str | None = None,
 ) -> FastAPI:
     catalog = batches if isinstance(batches, EvidenceCatalog) else EvidenceCatalog(batches)
     app = FastAPI(title="NightLens API", version="0.1.0")
     static_dir = Path(web_dir) if web_dir is not None else DEFAULT_WEB_DIR
+
+    if auth_token:
+        expected = auth_token.encode("utf-8")
+
+        @app.middleware("http")
+        async def require_token(
+            request: Request,
+            call_next: Callable[[Request], Awaitable[Response]],
+        ) -> Response:
+            path = request.url.path
+            if path == "/api/v1" or path.startswith("/api/v1/"):
+                header = request.headers.get("authorization", "")
+                scheme, _, supplied = header.partition(" ")
+                valid = (
+                    scheme.lower() == "bearer"
+                    and bool(supplied)
+                    and hmac.compare_digest(supplied.encode("utf-8"), expected)
+                )
+                if not valid:
+                    return JSONResponse(
+                        {"detail": "unauthorized"}, status_code=401
+                    )
+                # 访问码只用于复核；定级仍只在演示机本机执行。
+                if request.method == "POST" and GRADE_PATH.match(path):
+                    return JSONResponse({"detail": "forbidden"}, status_code=403)
+            return await call_next(request)
 
     @app.get(
         "/api/v1/batches/{batch_id}/evidence/{evidence_id}",

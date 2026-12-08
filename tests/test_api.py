@@ -28,7 +28,9 @@ def _client(tmp_path: Path) -> TestClient:
     return TestClient(create_app({root.name: root}, store))
 
 
-def _seeded_client(tmp_path: Path) -> tuple[TestClient, BatchStore]:
+def _seeded_client(
+    tmp_path: Path, *, auth_token: str | None = None
+) -> tuple[TestClient, BatchStore]:
     root = _evidenced_root(tmp_path)
     store = BatchStore(tmp_path / "state.db")
     store.create_batch(
@@ -46,7 +48,10 @@ def _seeded_client(tmp_path: Path) -> tuple[TestClient, BatchStore]:
             ),
         ],
     )
-    return TestClient(create_app({"B1": root}, store)), store
+    return (
+        TestClient(create_app({"B1": root}, store, auth_token=auth_token)),
+        store,
+    )
 
 
 def test_catalog_resolves_known_batch_and_evidence(tmp_path: Path) -> None:
@@ -194,11 +199,81 @@ def test_grade_invalid_candidate_is_422(tmp_path: Path) -> None:
     assert response.json()["detail"] == "invalid_candidate"
 
 
-def test_http_host_must_be_loopback() -> None:
+def test_http_host_allows_loopback_without_token() -> None:
     assert validate_host("127.0.0.1") == "127.0.0.1"
     assert validate_host("::1") == "::1"
-    with pytest.raises(ValueError):
+    assert validate_host("localhost") == "localhost"
+
+
+def test_http_host_requires_token_for_lan_bind() -> None:
+    assert validate_host("0.0.0.0", token="12345678") == "0.0.0.0"
+    with pytest.raises(ValueError, match="token"):
         validate_host("0.0.0.0")
+    with pytest.raises(ValueError, match="token"):
+        validate_host("0.0.0.0", token="   ")
+
+
+def test_http_host_rejects_other_interfaces_even_with_token() -> None:
+    with pytest.raises(ValueError):
+        validate_host("192.168.1.20", token="12345678")
+    with pytest.raises(ValueError):
+        validate_host("example.com", token="12345678")
+
+
+def test_token_auth_guards_every_api_route(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path, auth_token="12345678")
+    headers = {"Authorization": "Bearer 12345678"}
+
+    for path in (
+        "/api/v1",
+        "/api/v1/",
+        "/api/v1/batches",
+        "/api/v1/batches/B1/report",
+        "/api/v1/batches/B1/evidence/Eabc123",
+        "/api/v1/batches/B1/alarms/AL-c1",
+        "/api/v1/alarms/AL-c1/reviews",
+    ):
+        assert client.get(path).status_code == 401, path
+        assert (
+            client.get(path, headers={"Authorization": "Bearer wrong"}).status_code
+            == 401
+        ), path
+
+    assert client.get("/api/v1/batches", headers=headers).status_code == 200
+    assert (
+        client.get("/api/v1/batches/B1/evidence/Eabc123", headers=headers).status_code
+        == 200
+    )
+
+
+def test_token_client_can_review_but_not_grade(tmp_path: Path) -> None:
+    client, store = _seeded_client(tmp_path, auth_token="12345678")
+    headers = {"Authorization": "Bearer 12345678"}
+
+    assert client.post("/api/v1/batches/B1/grade").status_code == 401
+    forbidden = client.post("/api/v1/batches/B1/grade", headers=headers)
+    assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == "forbidden"
+
+    store.grade("B1")
+    review = client.post(
+        "/api/v1/alarms/AL-c1/review",
+        headers=headers,
+        json={"verdict": "reject"},
+    )
+    assert review.status_code == 200
+    assert review.json()["report_version"] == 2
+
+
+def test_token_auth_keeps_static_shell_public(tmp_path: Path) -> None:
+    client, _ = _seeded_client(tmp_path, auth_token="12345678")
+
+    shell = client.get("/")
+    script = client.get("/static/app.js")
+
+    assert shell.status_code == 200
+    assert script.status_code == 200
+    assert client.get("/api/v1/batches").status_code == 401
 
 
 def test_batch_root_arguments_parse() -> None:
@@ -211,7 +286,7 @@ def test_batch_root_arguments_parse() -> None:
         parse_batch_roots(["=missing"])
 
 
-def test_cli_rejects_non_loopback_host_before_serving(capsys) -> None:
+def test_cli_rejects_lan_bind_without_token(capsys) -> None:
     from nightlens.api import main
 
     code = main(
@@ -219,7 +294,7 @@ def test_cli_rejects_non_loopback_host_before_serving(capsys) -> None:
     )
 
     assert code == 2
-    assert "loopback" in capsys.readouterr().err
+    assert "token" in capsys.readouterr().err
 
 
 def test_list_batches_route_reports_versions_and_counts(tmp_path: Path) -> None:

@@ -7,10 +7,10 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 005-web-workbench（真实 10 组批次已入 SQLite，列表/简报/详情/证据/复核经 API 验证；人工视觉清单待签字） |
-| 下一个 | 007 / #30 `validate_host` 放宽（`0.0.0.0` 必须配 `--token`）；Windows 侧同时执行 `WINDOWS_TASK_2026-12-08.md` |
-| 状态 | 进行中：007 规格已写（D-016），代码未开始；可脱离 S-001/S-002 推进 |
-| 阻塞 | S-001 已部分解除（Windows RTX 4060 有 CPU/CUDA 检测数据）；VLM 已退出定级关键路径（D-018），S-002 不再是 P0 阻塞；仍缺真实 10 组双源 IoU 分布 → 决定真实批次出几条「高」 |
+| 当前切片 | 007-mobile-client（#30–#32 已完成；#33 待真实手机热点） |
+| 下一个 | #33 手机热点实测；Windows 侧同时执行 `WINDOWS_TASK_2026-12-08.md` |
+| 状态 | 进行中：局域网 token + Bearer 鉴权 + 手机布局自动化通过；门禁 338 + web 14 |
+| 阻塞 | #33 缺演示机与手机；S-001 已部分解除（Windows RTX 4060 有 CPU/CUDA 检测数据）；VLM 已退出定级关键路径（D-018），S-002 不再是 P0 阻塞；仍缺真实 10 组双源 IoU 分布 → 决定真实批次出几条「高」 |
 
 ## 队列
 
@@ -45,10 +45,10 @@
 | 27 | 006 | 任务 API（创建/列表/详情/条目/run）+ 用例 | 26 |
 | 28 | 006 | 崩溃恢复 / 空目录 / 未注册工具 / 全失败端到端 | 27 |
 | 29 | 006 | 任务 API 接前端轮询（可选，UI 依赖） | 27 |
-| 30 | 007 | `validate_host` 放宽：`0.0.0.0` 必须伴 `--token`，否则退出 2；补 3 条启动用例 | 无 |
-| 31 | 007 | Bearer 中间件 + 401/403 用例（`POST /grade` 对 token 客户端 403） | 30 |
-| 32 | 007 | 手机视口 CSS 断点 + 44px 触控 + 提交失败态与重试 | 31 |
-| 33 | 007 | 热点下手机实测一次「打开 → 看三图 → 确认 → 演示机见 v2」 | 32 |
+| 30 | 007 | `validate_host` 放宽：`0.0.0.0` 必须伴 `--token`，否则退出 2；补 3 条启动用例 | 完成（`tests/test_api.py` 33 passed；CLI 拒绝无 token 启动） |
+| 31 | 007 | Bearer 中间件 + 401/403 用例（`POST /grade` 对 token 客户端 403） | 完成（token 保护 `/api/v1/*`；`POST /grade` 403；curl 0.0.0.0 实测 401/401/200/403） |
+| 32 | 007 | 手机视口 CSS 断点 + 44px 触控 + 提交失败态与重试 | 完成（720px 单列、表格内滚动、44px；token 入口；web 14 passed） |
+| 33 | 007 | 热点下手机实测一次「打开 → 看三图 → 确认 → 演示机见 v2」 | 32（待演示机 + 手机） |
 
 ## 并行可做的 spike（不占功能队列）
 
@@ -103,6 +103,9 @@
 - 002 / 任务 6+9（真实 YOLOX）：官方 Apache-2.0 实现 vendored（commit `6ddff48`）+ 离线权重（sha256 `f55ded71…`），本地 letterbox/后处理/COCO 映射，缺运行时或权重仍显式退出 3；`tests/test_detect.py` 16 passed，真实 10 组 → 50 候选（单源 41 / 双源 9），三次运行 hash 一致；门禁 302 passed；D-015。Mac CPU 仅跑通，不出性能结论。
 - 003 / 任务 14（自动部分）：`python -m nightlens.pipeline` 候选表 → 裁剪证据 → 定级排序 → 双文件简报；`tests/test_pipeline_report.py` 8 passed；真实 LLVIP 10 组（无 VLM）mid 31 / pending 19、队列 20、anomaly `llvip_190302: misaligned`、evidence 59，两次 hash 一致；门禁 310 passed。人工复核与 VLM 仍阻塞。
 - 005 真实批次：`python -m nightlens.import_batch` 把候选/证据登记进 SQLite（重复批次不覆盖、证据缺失不建半批）；真实 10 组 50 候选入库，API 列表/简报/告警详情/证据 200/复核 v2 均验证；`tests/test_import_batch.py` 7 passed；门禁 317 passed。浏览器人工视觉与签字仍阻塞。
+- 007 / 任务 30：`validate_host()` 支持 `0.0.0.0 + --token`，无 token 退出 2；回环默认不变；CLI 新增 `--token`/`--allow-lan` 并打印 token；`tests/test_api.py` 33 passed。
+- 007 / 任务 31：Bearer 中间件保护 `/api/v1/*`，缺失/错误 → 401，`POST /grade` → 403；证据路由仍走白名单；静态壳公开；真实 `0.0.0.0:8877` curl 冒烟 401/401/200/403。
+- 007 / 任务 32：手机 720px 断点（计数两列、证据/表单单列、表格内横向滚动）、按钮/输入 44px；`sessionStorage` 访问码入口与「未提交，请重试」；`node --test` 14 passed。
 
 ## 上次更新
 
@@ -122,3 +125,5 @@
 2026-12-08（D-018 定级解耦）：`grade()` 改为只用检测证据定级——双源 IoU≥0.5 → 高，VLM/人工只在基础等级上加减一档，单源封顶「中」，缺框按未对齐处理。`CandidateRecord` 与 `pipeline` 透传 `support_meta.box`。`tests/test_grade.py` 重写为 22 条；全仓 328 passed、ruff/mypy 0、web 12 passed、`model-load` ok。同步改 `003` 规格 3.1/4/5 节、`Workflow v2` 5.3 规则表与 8.2 判据、`web/logic.js` 理由文案。**未验证**：真实 LLVIP 9 条双源候选的 IoU 分布，故「真实批次出几条高」尚无数字。
 
 2026-12-08（交付分工）：新增 `WINDOWS_TASK_2026-12-08.md`（真实批次新规则复查 + IoU 分布 + 四页人工走查，明确禁止调阈值），新增只读统计 `nightlens/analysis.py` + `scripts/iou_report.py`（5 passed）。本地继续 #30–#33。
+
+2026-12-08（007 自动化）：#30–#32 完成。`validate_host` 允许 `0.0.0.0` + token、无 token 退出 2；Bearer 中间件保护 `/api/v1/*`，`POST /grade` 对 token 客户端 403；手机 720px 单列布局、44px 触控、访问码入口与提交失败重试。`tests/test_api.py` 33 passed、web 14 passed、全量门禁 338 passed + model-load。剩余 #33 真实手机热点实测，缺演示机与手机。
