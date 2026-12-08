@@ -44,9 +44,13 @@ test("level labels and classes cover every level", () => {
 });
 
 test("reason codes keep their rule number", () => {
-  assert.deepEqual(L.reasonLabel("double_source_confirmed"), {
+  assert.deepEqual(L.reasonLabel("double_source_matched"), {
     rule: "R2",
-    label: "双源命中且已确认",
+    label: "双源命中且位置重合",
+  });
+  assert.deepEqual(L.reasonLabel("vlm_confirmed"), {
+    rule: "R6",
+    label: "已确认，等级升一级",
   });
   assert.deepEqual(L.reasonLabel("quality_degraded"), {
     rule: "R1",

@@ -88,7 +88,7 @@ def test_to_alarm_carries_rank_and_reasons() -> None:
     assert alarm.level == "high"
     assert alarm.candidate_ids == ("clip-1",)
     assert alarm.rank == 1
-    assert "double_source_confirmed" in alarm.reason_codes
+    assert "double_source_matched" in alarm.reason_codes
 
 
 def _write_pair(root: Path, camera: str, ts: str, seed: int) -> None:
@@ -210,7 +210,9 @@ def test_synthetic_batch_end_to_end(tmp_path: Path) -> None:
     assert "high" in text
 
 
-def test_no_vlm_end_to_end_is_mid_for_double_source(tmp_path: Path) -> None:
+def test_no_vlm_end_to_end_is_high_for_matched_double_source(tmp_path: Path) -> None:
+    """关掉 VLM 也必须有高危：定级不再依赖大模型。"""
+
     candidate = _candidate()
     converted = to_grade_candidate(candidate, q_pair="ok")
 
@@ -219,5 +221,5 @@ def test_no_vlm_end_to_end_is_mid_for_double_source(tmp_path: Path) -> None:
     assert staged[0].vlm == "not_run"
     result = grade(staged[0])
     assert result is not None
-    assert result.rule == "R3"
-    assert result.level == "mid"
+    assert result.rule == "R2"
+    assert result.level == "high"

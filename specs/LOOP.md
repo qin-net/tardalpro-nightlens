@@ -8,9 +8,9 @@
 | 字段 | 值 |
 |---|---|
 | 当前切片 | 005-web-workbench（真实 10 组批次已入 SQLite，列表/简报/详情/证据/复核经 API 验证；人工视觉清单待签字） |
-| 下一个 | 无未阻塞功能项；等 S-001（演示机/TarDAL/性能校准）、S-002（VLM 判别力）与 005 人工签字 |
-| 状态 | 自动化可完成的队列已清空 |
-| 阻塞 | 001 TarDAL/演示机性能；002 演示机性能与阈值校准；003 任务 14 人工复核、004 任务 17 依赖 S-001；004 任务 18 依赖 S-002；005 人工清单需演示机 |
+| 下一个 | 007 / #30 `validate_host` 放宽（`0.0.0.0` 必须配 `--token`）；Windows 侧同时执行 `WINDOWS_TASK_2026-12-08.md` |
+| 状态 | 进行中：007 规格已写（D-016），代码未开始；可脱离 S-001/S-002 推进 |
+| 阻塞 | S-001 已部分解除（Windows RTX 4060 有 CPU/CUDA 检测数据）；VLM 已退出定级关键路径（D-018），S-002 不再是 P0 阻塞；仍缺真实 10 组双源 IoU 分布 → 决定真实批次出几条「高」 |
 
 ## 队列
 
@@ -18,7 +18,7 @@
 |---|---|---|---|
 | 1 | 001 | 扫描与配对 + 原因码 + 单测 | 无 |
 | 2 | 001 | 质检四函数 + 合成图单测 | 1 |
-| 3 | 001 | `fuse()`：默认 classical Laplacian；TarDAL 正式入口（部分完成） | 无（TarDAL 需 S-001） |
+| 3 | 001 | `fuse()`：默认 classical Laplacian；TarDAL-DT 正式后端 | 完成（Mac CPU 已接，D-017；性能仍待 S-001） |
 | 4 | 001 | CLI + `pairs.jsonl` + 断点续跑 | 2、3 |
 | 5 | 001 | LLVIP 10 组跑通 + 第一份 manifest | 完成（2026-12-07，classical + night 档） |
 | 6 | 002 | `detect()` 封装 + 一致性单测 | 完成（协议/读图/校验 + 真实 YOLOX-S 离线推理，D-015） |
@@ -45,6 +45,10 @@
 | 27 | 006 | 任务 API（创建/列表/详情/条目/run）+ 用例 | 26 |
 | 28 | 006 | 崩溃恢复 / 空目录 / 未注册工具 / 全失败端到端 | 27 |
 | 29 | 006 | 任务 API 接前端轮询（可选，UI 依赖） | 27 |
+| 30 | 007 | `validate_host` 放宽：`0.0.0.0` 必须伴 `--token`，否则退出 2；补 3 条启动用例 | 无 |
+| 31 | 007 | Bearer 中间件 + 401/403 用例（`POST /grade` 对 token 客户端 403） | 30 |
+| 32 | 007 | 手机视口 CSS 断点 + 44px 触控 + 提交失败态与重试 | 31 |
+| 33 | 007 | 热点下手机实测一次「打开 → 看三图 → 确认 → 演示机见 v2」 | 32 |
 
 ## 并行可做的 spike（不占功能队列）
 
@@ -91,6 +95,7 @@
 - 006 收尾：API 入口创建 `JobStore` 并 `Worker.start()`，生产服务崩溃遗留 running job 先回 queued；门禁 242 passed。
 - 005 补充：`/job/{id}` 任务详情页，展示逐条 item 状态/尝试/证据/错误，运行中 2 s 轮询、终态停止（node 11 passed，门禁 242 passed）。
 - 001 / 任务 3（经典部分）：`FusionBackend` + `classical-laplacian` 默认后端，无权重/GPU/网络；TarDAL 入口 `available=False`，`--backend tardal` 显式退出 3；`fusion` 写逐组与 manifest（fuse 7 + batch 12 + manifest 8 passed，门禁 253 + `fusion-offline`；合成 10 组 full 模式 `done`，10/10 fused）。
+- 001 / 任务 3（TarDAL-DT）：`TardalGenerator` vendored（GPL-3.0，`vendor/tardal`），本地权重 sha256 `887b12bd…`，`TarDALFusion` 在 Mac CPU 推理；真实 LLVIP 10 组 10/10 fused、两次 evidence 逐字节一致，`model-load` 8 ms；缺 torch/权重/坏权重退出 3（D-017；门禁 320 + `model-load`）。
 - 001 / 任务 2–5（夜间档与真实数据）：`--qc-profile night` + `QcThresholds.night`，manifest 记 `qc_profile`（D-013；qc 11 + batch 13 + manifest 8 passed，门禁 257）；真实 LLVIP 10 组 default 10/10 degraded、night `ok=9/degraded=1`，10/10 fused，四次运行证据哈希一致（见 001 规格 7.2/7.4）。
 - 002 / 任务 6：`Detector` 协议 + `detect()` 源/阈值校验 + YOLOX 显式不可用入口 + IR 固定读图（`tests/test_detect.py` 13 passed；红：`ModuleNotFoundError: nightlens.detect`；门禁 270 passed）。真实推理仍待 YOLOX 权重。
 - 002 / 任务 6 校准：`load_calibration()` 缺文件回退默认且 `calibrated=False`，只认显式 `true`；未知键/非数值/NaN/越界/非对象 JSON 报错（`tests/test_calibration.py` 17 passed；门禁 287 passed）。
@@ -109,3 +114,11 @@
 
 2026-12-07（收尾）：解除 005 的「真实批次」阻塞。新增 `python -m nightlens.import_batch`，把 003 的候选/证据登记进 SQLite（含 support_meta/evidence_meta，重复批次不覆盖，证据缺失不建半批）；真实 10 组 50 候选入库后，API 列表/简报/告警详情/VI+IR 证据 200/复核生成 v2 全部通过。`tests/test_import_batch.py` 7 passed，门禁 317 passed。剩余只有演示机人工视觉、S-001/S-002 实验与签字。
 
+
+2026-12-07（TarDAL 接入）：确认 TarDAL-Poss 的生成器可 CPU 推理，新增 `nightlens/tardal_net.py` + `TarDALFusion`，本地权重 `weights/v1/tardal-dt.pth`（sha256 `887b12bd…`）；真实 LLVIP 10 组 `--backend tardal --qc-profile night` 10/10 fused、两次 evidence 一致，Mac CPU 28.46 s / 12.0 s（不作性能结论）。`check.sh` 的 `model-load` 改为真实加载，门禁 320 passed + model-load。D-017 记录 Mac 功能验证与演示机性能的边界。
+
+2026-12-08：快进合并 origin/main 5 个提交（Windows 原生接入验证：319 passed 1 skipped、check.ps1、S-001 CPU/CUDA 数据、跨机哈希不一致归因）。本地门禁 319 passed（沙箱内 bind 用例 1 例误报）。新发现三项待决：CUDA torch 未进 uv.lock、VLM 单条耗时仍无数据、check.sh 与 check.ps1 双门禁存在漂移风险。
+
+2026-12-08（D-018 定级解耦）：`grade()` 改为只用检测证据定级——双源 IoU≥0.5 → 高，VLM/人工只在基础等级上加减一档，单源封顶「中」，缺框按未对齐处理。`CandidateRecord` 与 `pipeline` 透传 `support_meta.box`。`tests/test_grade.py` 重写为 22 条；全仓 328 passed、ruff/mypy 0、web 12 passed、`model-load` ok。同步改 `003` 规格 3.1/4/5 节、`Workflow v2` 5.3 规则表与 8.2 判据、`web/logic.js` 理由文案。**未验证**：真实 LLVIP 9 条双源候选的 IoU 分布，故「真实批次出几条高」尚无数字。
+
+2026-12-08（交付分工）：新增 `WINDOWS_TASK_2026-12-08.md`（真实批次新规则复查 + IoU 分布 + 四页人工走查，明确禁止调阈值），新增只读统计 `nightlens/analysis.py` + `scripts/iou_report.py`（5 passed）。本地继续 #30–#33。

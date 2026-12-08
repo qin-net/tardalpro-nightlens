@@ -140,3 +140,11 @@
 - **决定**：只把 TarDAL 推理生成器（`module/fuse/generator.py`）按 GPL-3.0 适配到 `nightlens/tardal_net.py`，推理逻辑写在 `TarDALFusion`：本地 `tardal-dt.pth`、torch CPU、YCbCr 融合、最长边 1024、输出回原尺寸。权重离线放 `weights/v1/`，运行时禁止下载；`--backend tardal` 在 torch/权重缺失或权重损坏时继续退出 3。默认仍是 `classical-laplacian`，不改变零依赖兜底。
 - **证据**：Mac CPU 真实 LLVIP 10 组 10/10 fused，两次 evidence 逐字节一致；`model-load` 64×64 约 8 ms。权重 sha256 `887b12bd9928ee87c17cbc3cbaef5079778a678e437cba91d607b1fa66856834`，来源与许可见 `vendor/tardal/SOURCE.md`。
 - **后果**：Mac 从此能验证 TarDAL 的功能正确性，但**性能、显存、跨机器一致性仍只在 S-001 演示机上出数**，D-007 未被推翻。GPL 只覆盖 TarDAL 路径；分发必须携带 `vendor/tardal/LICENSE`。最长边 1024 是 CPU 内存/耗时的折中，演示机若需全分辨率，需在 S-001 中单独评估。
+
+---
+
+## D-018 定级只用检测证据，VLM 只做一档加减
+
+- **背景**：旧规则把「高」绑在 `vlm=confirm` 上（旧 R2/R4）。真实 LLVIP 10 组跑完，`high 0 / mid 31 / pending 19`——**没有大模型就永远出不了高危**。而 VLM 的夜间判别力（S-002）从未验证，等于把作品的最高等级压在一个没跑过的假设上。同时 LLVIP 是行人检测数据集，没有高危事件的 ground truth，无法验证「高危」判得准不准。
+- **决定**：定级只用检测证据。双源框 `IoU ≥ 0.5` → 高（R2）；双源但不对齐或缺框 → 中（R3）；单源 + 派生 → 中（R4）；单源无派生 → 待确认（R5）。VLM 与人工复核只在基础等级上加减一档（R6/R7），最高「高」、最低「正常」，且受 `q_pair=degraded` 封顶。单源无论是否确认，都不得越级到「高」。缺框按未对齐处理，**不允许假设对齐**。拒绝两种捷径：① 用 VI/IR 的置信度分数比大小——002 已论证两源分布不可比；② 保留旧 R4「单源 + VLM 确认 → 高」——那等于让一个未验证的模型单点决定最高等级。
+- **后果**：`--no-vlm` 的真实批次会正常产出高危，降级演示不再是一片中危；S-002 从「P0 阻塞」降为「锦上添花」，不通过也只影响描述文案，不影响等级；LLVIP 没有高危标签，因此材料只能写「人工复核命中率」，不能写「高危识别准确率」；`grade()` 需要框坐标，`CandidateRecord` 与 `pipeline` 必须把 `support_meta.box` 透传，缺坐标不会静默当作对齐。

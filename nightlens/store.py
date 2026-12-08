@@ -57,6 +57,18 @@ class CandidateRecord:
     support_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def grade_candidate(self) -> GradeCandidate:
+        boxes = []
+        for source in ("vi", "ir"):
+            if source not in self.support:
+                continue
+            meta = self.support_meta.get(source)
+            if not isinstance(meta, dict):
+                continue
+            raw = meta.get("box")
+            if not isinstance(raw, (list, tuple)) or len(raw) != 4:
+                continue
+            x1, y1, x2, y2 = (float(value) for value in raw)
+            boxes.append((source, (x1, y1, x2, y2)))
         return GradeCandidate(
             id=self.id,
             q_pair=self.q_pair,
@@ -65,6 +77,7 @@ class CandidateRecord:
             n_independent=self.n_independent,
             vlm=self.vlm,
             evidence_ids=self.evidence_ids,
+            support_boxes=tuple(boxes),
         )
 
 

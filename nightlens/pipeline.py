@@ -34,6 +34,19 @@ def to_grade_candidate(
     evidence_ids: Sequence[str] = (),
 ) -> GradeCandidate:
     """只把 VI/IR 独立源放进 support；fused 仅映射到 derived_fused。"""
+    boxes = tuple(
+        (
+            source,
+            (
+                float(hit.box[0]),
+                float(hit.box[1]),
+                float(hit.box[2]),
+                float(hit.box[3]),
+            ),
+        )
+        for source, hit in candidate.support.items()
+        if source in ("vi", "ir")
+    )
     return GradeCandidate(
         id=candidate.id,
         q_pair=q_pair,
@@ -42,6 +55,7 @@ def to_grade_candidate(
         n_independent=candidate.n_independent,
         vlm=vlm,
         evidence_ids=tuple(dict.fromkeys(evidence_ids)),
+        support_boxes=boxes,
     )
 
 

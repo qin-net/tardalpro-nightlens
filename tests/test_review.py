@@ -53,14 +53,16 @@ def test_invalid_verdict_is_rejected_without_appending() -> None:
     assert len(reviews) == 1
 
 
-def test_confirm_raises_pending_to_high() -> None:
+def test_confirm_lifts_pending_to_mid() -> None:
+    """人工确认 +1 档；单源最高只能到「中」，不越过检测证据。"""
+
     reviews = append_review((), _review("confirm"))
 
     result = regrade(_candidate(), reviews)
 
     assert result is not None
-    assert result.level == "high"
-    assert result.rule == "R4"
+    assert result.level == "mid"
+    assert result.rule == "R6"
 
 
 def test_reject_downgrades_pending_to_normal() -> None:

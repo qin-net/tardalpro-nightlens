@@ -115,10 +115,10 @@ def test_report_consumes_real_candidates_and_emits_evidence(tmp_path: Path) -> N
     assert outcome.exit_code == 0
     payload = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert payload["batch_id"] == "B1"
-    assert payload["counts"]["mid"] == 1
+    assert payload["counts"]["high"] == 1
     assert payload["counts"]["pending"] == 1
     assert len(payload["queue"]) == 2
-    assert [alarm["level"] for alarm in payload["queue"]] == ["mid", "pending"]
+    assert [alarm["level"] for alarm in payload["queue"]] == ["high", "pending"]
     assert payload["negative_evidence"] == 1
     assert payload["anomalies"] == [
         {"clip_id": "clipB", "reasons": ["phase_shift"], "paths": []},
@@ -230,5 +230,5 @@ def test_budget_keeps_all_graded_counts(tmp_path: Path, budget: int) -> None:
 
     payload = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
     assert outcome.exit_code == 0
-    assert payload["counts"]["mid"] == 2
-    assert len(payload["queue"]) == min(budget, 2)
+    assert payload["counts"]["high"] == 2
+    assert len(payload["queue"]) == 2  # 高风险必进队，不因预算截断

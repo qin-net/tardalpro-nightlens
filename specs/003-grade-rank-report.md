@@ -66,20 +66,21 @@
 |---|---|---|
 | R0 | `q_pair=reject` | 不生成告警 |
 | R1 | `q_pair=degraded` | 结果上限 = 待确认 |
-| R2 | `vi ∧ ir ∧ vlm=confirm` | 高 |
-| R3 | `vi ∧ ir ∧ vlm∈{unknown,未复核}` | 中 |
-| R4 | 单源 ∧ `vlm=confirm` | 高 |
-| R5 | 单源 ∧ `derived.fused` ∧ `vlm∈{unknown,未复核}` | 中 |
-| R6 | 单源 ∧ `¬derived.fused` ∧ `vlm∈{unknown,未复核}` | 待确认 |
-| R7 | `vlm=deny` | R2–R6 结果降一级，最低「正常」 |
+| R2 | `vi ∧ ir ∧ IoU(box_vi, box_ir) ≥ 0.5` | 高 |
+| R3 | `vi ∧ ir ∧ (IoU < 0.5 ∨ 缺框)` | 中 |
+| R4 | 单源 ∧ `derived.fused` | 中 |
+| R5 | 单源 ∧ `¬derived.fused` | 待确认 |
+| R6 | `vlm=confirm` 或人工复核 `confirm` | 在 R2–R5 结果上升一档，最高「高」，受 R1 约束 |
+| R7 | `vlm=deny` | 在 R2–R5 结果上降一档，最低「正常」 |
 
 **求值顺序（实现契约）**
 
 1. R0 先过门：`q_pair=reject` 直接不生成告警。
-2. R1 不参与匹配，只作为全局上限：`q_pair=degraded` 时最终等级最高「待确认」。
-3. R2–R6 从上往下取第一条命中，得到基础等级。
-4. R7 最后应用：`vlm=deny` 时在基础等级上降一级，最低「正常」；若同时被 R1 封顶，取两者中更低者。
-5. `derived` 只允许影响 R5；任何情况下不得抬升 R2–R4 / R6。
+2. R2–R5 从上往下取第一条命中，得到基础等级（`derived` 只影响 R4/R5）。
+3. R6/R7 在基础等级上加减一档；`confirm` 与 `deny` 互斥，中性状态（`not_run`/`unknown`/`unclear`/`skipped_budget`）不改等级。
+4. R1 最后应用：`q_pair=degraded` 时最终等级最高「待确认」；与 R6 加成冲突时取更低者。
+5. 缺框按 R3 处理——**不允许假设对齐**。没有坐标就没有证据，宁可判中危。
+6. `rule` 字段记录最终生效的规则；`reason_codes` 保留全部命中的中间码。
 
 ### 3.2 实体
 
@@ -116,10 +117,12 @@ python -m nightlens.pipeline --pairs pairs.jsonl --candidates candidates.jsonl \
 
 ## 4. 验收标准
 
-- Given 一个双源候选 + VLM 确认，When 定级，Then `high`，`reasons` 含三条证据引用。
-- Given 一个单源（仅红外）候选 + VLM 确认，When 定级，Then `high`（R4）。
-- Given 一个单源候选 + 派生命中 + 未复核，When 定级，Then `mid`（R5）。
-- Given 一个单源候选 + 无派生命中 + 未复核，When 定级，Then `pending`（R6）。
+- Given 一个双源候选且两框 IoU ≥ 0.5，When 定级（VLM 未运行），Then `high`（R2），**不依赖大模型**。
+- Given 一个双源候选但两框 IoU = 0.25，When 定级，Then `mid`（R3）。
+- Given 一个双源候选但缺框坐标，When 定级，Then `mid`（R3），且不得假设对齐。
+- Given 一个单源（仅红外）候选 + VLM 确认，When 定级，Then `mid`（R5 + R6），**单源不得越级到「高」**。
+- Given 一个单源候选 + 派生命中 + 未复核，When 定级，Then `mid`（R4）。
+- Given 一个单源候选 + 无派生命中 + 未复核，When 定级，Then `pending`（R5）。
 - Given `q_pair=degraded` 且双源命中 + 确认，When 定级，Then 结果被压到 `pending`，理由含 `quality_degraded`。
 - Given VLM 明确否认，When 定级，Then 在原等级上降一级，且 `reasons` 保留否认证据。
 - Given 25 条高风险、预算 20，When 排序，Then 全部 25 条入队，并输出超预算提示与优先建议。
@@ -129,7 +132,9 @@ python -m nightlens.pipeline --pairs pairs.jsonl --candidates candidates.jsonl \
 
 ## 5. 技术决策与风险
 
-- 决策：D-006（`derived` 不参与定级，R5 是唯一例外且只升到「中」）。
+- 决策：D-006（`derived` 不参与定级，R4 是唯一例外且只升到「中」）。
+- 决策：**D-018**——定级只用检测证据，VLM 只做一档加减。理由与后果见 `DECISIONS.md`。
+- 决策：双源「重合」用 IoU ≥ 0.5，不用分数比。理由：VI 与 IR 的置信度分布不同（002 已论证不可比），比分数是拍脑袋；框重合是几何事实，可直接解释。
 - 决策：不给 0–1 风险分。理由：分数无法被反驳，值班员只能说「我不信」；等级 + 理由才能被逐条质疑。
 - 风险：规则表是经验值，没有数据支撑。P0 先用，W4 校准后用混淆矩阵复核，改表必须同步改本文档。
 - 风险：`reasons[]` 的措辞质量直接决定简报可读性；P0 用固定句式，不做自由生成。
@@ -190,7 +195,7 @@ Mac CPU 只做跑通；等级分布是未校准阈值的实验输出，不作为
 
 | 任务 | 命令 | 结果 |
 |---|---|---|
-| 10 `grade()` + 断言 | `.venv/bin/pytest -q tests/test_grade.py` | 14 passed；红：`ModuleNotFoundError: No module named 'nightlens.grade'` |
+| 10 `grade()` + 断言（D-018） | `.venv/bin/pytest -q tests/test_grade.py` | **22 passed**；覆盖 IoU=0.5 边界、缺框不假设对齐、单源不得越级、无 VLM 必出高危、`degraded` 封顶优先于确认加成；红：`ImportError: cannot import name 'iou'` |
 | 10 全量门禁 | `bash scripts/check.sh` | tests 48 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 | 11 `rank()` + 预算 | `.venv/bin/pytest -q tests/test_rank.py` | 10 passed；红：`ModuleNotFoundError: No module named 'nightlens.rank'` |
 | 11 全量门禁 | `bash scripts/check.sh` | tests 58 passed，ruff 0，mypy 0 |
@@ -213,3 +218,4 @@ Mac CPU 只做跑通；等级分布是未校准阈值的实验输出，不作为
 | 14 真实 10 组简报 | `.venv/bin/python -m nightlens.pipeline --pairs .../out-final-night/pairs.jsonl --candidates .../candidates-yolox/candidates.jsonl --out .../report-yolox --budget 20` | exit 0；mid 31 / pending 19，队列 20，anomaly `llvip_190302: misaligned`，evidence 59，report 双文件；两次 hash 一致 |
 | 14 全量门禁 | `bash scripts/check.sh` | tests 310 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
 
+| 10b 双源 IoU 只读统计 | `.venv/bin/pytest -q tests/test_analysis.py` | 5 passed；`nightlens/analysis.py` + `scripts/iou_report.py`；只统计双源，单源与派生不参与，缺框报 `TypeError`/`ValueError` 且带 candidate_id |

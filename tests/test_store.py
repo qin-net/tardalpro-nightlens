@@ -20,7 +20,14 @@ def _candidate(
     fused: bool = False,
     area: float = 1.0,
     ts: str = "20261121T234000",
+    boxes: dict[str, list[float]] | None = None,
 ) -> CandidateRecord:
+    default_box = [0.0, 0.0, 10.0, 10.0]
+    support_meta = {
+        source: {"box": (boxes or {}).get(source, default_box), "score": 0.8, "cls": "person"}
+        for source in ("vi", "ir")
+        if source in support
+    }
     return CandidateRecord(
         id=candidate_id,
         support=support,
@@ -31,6 +38,7 @@ def _candidate(
         evidence_ids=(f"E{candidate_id}",),
         box_area=area,
         ts=ts,
+        support_meta=support_meta,
     )
 
 
@@ -61,7 +69,7 @@ def test_grade_counts_all_levels_and_excludes_reject(tmp_path) -> None:
 
     assert summary.counts == {"high": 2, "mid": 1, "pending": 1, "normal": 0}
     assert [card.level for card in summary.queue] == ["high", "high", "mid", "pending"]
-    assert [card.id for card in summary.queue] == ["AL-c3", "AL-c1", "AL-c2", "AL-c4"]
+    assert [card.id for card in summary.queue] == ["AL-c1", "AL-c2", "AL-c3", "AL-c4"]
     report = store.report("B1")
     assert report["version"] == 1
     assert report["counts"] == summary.counts
@@ -76,8 +84,8 @@ def test_deferred_candidates_still_counted_in_report(tmp_path) -> None:
     store = _store(
         tmp_path,
         [
-            _candidate("c1", ("vi", "ir"), area=2.0),
-            _candidate("c2", ("vi", "ir"), area=1.0),
+            _candidate("c1", ("ir",), fused=True, area=2.0),
+            _candidate("c2", ("ir",), fused=True, area=1.0),
         ],
     )
 
@@ -93,7 +101,7 @@ def test_deferred_candidates_still_counted_in_report(tmp_path) -> None:
 def test_oversized_high_queue_reports_budget_suggestion(tmp_path) -> None:
     store = _store(
         tmp_path,
-        [_candidate(f"c{index}", ("ir",), vlm="confirm") for index in range(3)],
+        [_candidate(f"c{index}", ("vi", "ir")) for index in range(3)],
     )
 
     summary = store.grade("B1", budget=2)
@@ -133,7 +141,7 @@ def test_last_review_wins_and_history_is_kept(tmp_path) -> None:
     first = store.review("AL-c1", "confirm", reviewer="ops")
     second = store.review("AL-c1", "reject", reviewer="ops")
 
-    assert (first.report_version, first.level_after) == (2, "high")
+    assert (first.report_version, first.level_after) == (2, "mid")
     assert (second.report_version, second.level_after) == (3, "normal")
     history = store.reviews_for_alarm("AL-c1")
     assert [review.verdict for review in history] == ["confirm", "reject"]
@@ -235,7 +243,7 @@ def test_alarm_detail_groups_support_and_evidence(tmp_path) -> None:
     assert detail.alarm["batch_id"] == "B1"
     assert detail.alarm["level"] == "high"
     assert detail.alarm["candidate_ids"] == ["c1"]
-    assert detail.alarm["reason_codes"] == ["double_source_confirmed"]
+    assert detail.alarm["reason_codes"] == ["double_source_matched"]
     candidate = detail.candidates[0]
     assert candidate["candidate_id"] == "c1"
     assert candidate["derived"] == {"fused": False}
@@ -246,7 +254,10 @@ def test_alarm_detail_groups_support_and_evidence(tmp_path) -> None:
 
 
 def test_alarm_detail_missing_evidence_and_support_are_null(tmp_path) -> None:
-    store = _store(tmp_path, [_candidate("c1", ("ir",))])
+    store = _store(
+        tmp_path,
+        [CandidateRecord(id="c1", support=("ir",), n_independent=1)],
+    )
     store.grade("B1")
 
     candidate = store.alarm_detail("B1", "AL-c1").candidates[0]

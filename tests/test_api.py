@@ -36,7 +36,13 @@ def _seeded_client(tmp_path: Path) -> tuple[TestClient, BatchStore]:
         [
             CandidateRecord(id="c1", support=("ir",), n_independent=1),
             CandidateRecord(
-                id="c2", support=("vi", "ir"), n_independent=2, vlm="confirm"
+                id="c2",
+                support=("vi", "ir"),
+                n_independent=2,
+                support_meta={
+                    "vi": {"box": [1.0, 2.0, 20.0, 24.0], "score": 0.9, "cls": "person"},
+                    "ir": {"box": [2.0, 3.0, 21.0, 25.0], "score": 0.8, "cls": "person"},
+                },
             ),
         ],
     )
@@ -247,7 +253,7 @@ def test_alarm_detail_route_returns_alarm_and_candidates(tmp_path: Path) -> None
     assert payload["alarm"]["id"] == "AL-c2"
     assert payload["alarm"]["level"] == "high"
     assert payload["alarm"]["candidate_ids"] == ["c2"]
-    assert payload["alarm"]["reason_codes"] == ["double_source_confirmed"]
+    assert payload["alarm"]["reason_codes"] == ["double_source_matched"]
     assert payload["candidates"][0]["candidate_id"] == "c2"
     assert payload["candidates"][0]["evidence"] == {
         "vi": None,
@@ -436,7 +442,7 @@ def test_synthetic_flow_from_list_to_review_record(tmp_path: Path) -> None:
         "/api/v1/alarms/AL-c1/review",
         json={"verdict": "reject", "note": "<img src=x onerror=alert(1)>"},
     ).json()
-    assert outcome == {"report_version": 2, "level_after": "pending"}
+    assert outcome == {"report_version": 2, "level_after": "mid"}
     reviews = client.get("/api/v1/batches/B1/reviews").json()["reviews"]
     assert reviews[0]["report_version"] == 2
     assert reviews[0]["note"] == "<img src=x onerror=alert(1)>"

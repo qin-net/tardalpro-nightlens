@@ -54,15 +54,15 @@ def test_backend_thresholds() -> None:
     assert choose_backend(8.0) == "ollama"
 
 
-def test_person_label_confirms_and_grades_high() -> None:
+def test_person_label_confirms_and_lifts_one_level() -> None:
     def client(image: np.ndarray, question: str) -> str:
         return "person"
 
     result = verify_and_grade(_candidate(), [_crop()], client)
 
     assert result is not None
-    assert result.level == "high"
-    assert result.rule == "R4"
+    assert result.level == "mid"  # R5 待确认 + 确认 = 中
+    assert result.rule == "R6"
 
 
 def test_unclear_label_is_unknown_and_stays_pending() -> None:
@@ -73,7 +73,7 @@ def test_unclear_label_is_unknown_and_stays_pending() -> None:
 
     assert result is not None
     assert result.level == "pending"
-    assert result.rule == "R6"
+    assert result.rule == "R5"
 
 
 def test_timeout_is_unknown_and_stays_pending() -> None:

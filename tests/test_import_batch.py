@@ -90,12 +90,12 @@ def test_import_registers_batch_with_support_and_evidence(tmp_path: Path) -> Non
     )
 
     assert outcome.exit_code == 0
-    assert outcome.counts["mid"] == 1
+    assert outcome.counts["high"] == 1
     assert outcome.counts["pending"] == 1
     store = BatchStore(state)
     summary = store.list_batches()[0]
     assert summary.batch_id == "B1"
-    assert summary.counts["mid"] == 1
+    assert summary.counts["high"] == 1
     assert summary.counts["pending"] == 1
     detail = store.alarm_detail("B1", queue[0]["id"])
     candidate = detail.candidates[0]
@@ -121,7 +121,7 @@ def test_imported_batch_is_served_by_web_api(tmp_path: Path) -> None:
 
     assert batches[0]["batch_id"] == "B1"
     assert batches[0]["graded"] is True
-    assert report["counts"]["mid"] == 1
+    assert report["counts"]["high"] == 1
     assert report["versions"] == [1]
     assert image.status_code == 200
     assert image.headers["content-type"] == "image/png"
@@ -167,7 +167,7 @@ def test_reject_pair_is_not_registered_as_candidate(tmp_path: Path) -> None:
     store = BatchStore(state)
     summary = store.list_batches()[0]
     assert outcome.exit_code == 0
-    assert summary.counts["mid"] == 1
+    assert summary.counts["high"] == 1
     assert summary.counts["pending"] == 1
     assert store.reviews_for_batch("B1") == ()
 
