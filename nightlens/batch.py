@@ -115,6 +115,7 @@ def run_batch(
     weights_dir: Path | None = None,
     fuse: FuseFn | None = None,
     backend: str = "classical",
+    device: str = "cpu",
     thresholds: QcThresholds | None = None,
     qc_profile: str = "default",
     scan_only: bool = False,
@@ -151,7 +152,9 @@ def run_batch(
             fusion_name = "injected"
         else:
             try:
-                selected = make_backend(backend, weights_dir=weights_dir)
+                selected = make_backend(
+                    backend, weights_dir=weights_dir, device=device
+                )
             except FusionUnavailable as exc:
                 return BatchOutcome(
                     3, "model_unavailable", f"model_unavailable: {exc}"
@@ -258,6 +261,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="classical",
         help="融合后端；tardal 需本地权重与 torch，缺失时显式退出 3",
     )
+    parser.add_argument(
+        "--device",
+        choices=("cpu", "cuda"),
+        default="cpu",
+        help="TarDAL 推理设备；cuda 需本机 CUDA，缺失时显式退出 3",
+    )
     parser.add_argument("--scan-only", action="store_true")
     parser.add_argument(
         "--qc-profile",
@@ -275,6 +284,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.out,
         weights_dir=args.weights,
         backend=args.backend,
+        device=args.device,
         scan_only=args.scan_only,
         qc_profile=args.qc_profile,
         resume=not args.no_resume,

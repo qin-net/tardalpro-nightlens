@@ -644,6 +644,7 @@ class BatchStore:
             normal_count=counts["normal"],
             counts_override=counts,
             review_budget=budget,
+            deferred_count=len(ranked.deferred),
             over_budget=ranked.over_budget,
             suggestion=ranked.suggestion,
         )

@@ -230,6 +230,28 @@ def test_tardal_backend_without_runtime_exits_3(tmp_path: Path) -> None:
     assert not (tmp_path / "out" / "manifest.json").exists()
 
 
+def test_tardal_cuda_on_host_without_cuda_exits_3(tmp_path: Path) -> None:
+    try:
+        import torch
+    except ModuleNotFoundError:
+        pytest.skip("torch is not installed")
+    if torch.cuda.is_available():
+        pytest.skip("this machine has CUDA")
+    _pair(tmp_path / "in", "camA_20261121T234000")
+
+    outcome = run_batch(
+        tmp_path / "in",
+        tmp_path / "out",
+        weights_dir=tmp_path / "absent",
+        backend="tardal",
+        device="cuda",
+    )
+
+    assert outcome.exit_code == 3
+    assert "model_unavailable" in outcome.message
+    assert "cuda" in outcome.message.lower()
+
+
 def test_tardal_backend_fuses_with_local_checkpoint(tmp_path: Path) -> None:
     torch = pytest.importorskip("torch")
     from nightlens.tardal_net import TardalGenerator

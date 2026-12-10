@@ -132,3 +132,14 @@ def test_counts_override_includes_deferred_candidates() -> None:
     payload = json.loads(render_report(data).json_text)
 
     assert payload["counts"]["mid"] == 2
+
+
+def test_deferred_count_is_reported_in_json_and_markdown() -> None:
+    data = _data(deferred_count=30)
+
+    bundle = render_report(data)
+    payload = json.loads(bundle.json_text)
+
+    assert payload["deferred_count"] == 30
+    assert bundle.markdown_text is not None
+    assert "推迟：30 条" in bundle.markdown_text

@@ -96,6 +96,7 @@ def test_deferred_candidates_still_counted_in_report(tmp_path) -> None:
     report = store.report("B1")
     assert report["counts"]["mid"] == 2
     assert len(report["queue"]) == 1
+    assert report["deferred_count"] == 1
 
 
 def test_oversized_high_queue_reports_budget_suggestion(tmp_path) -> None:

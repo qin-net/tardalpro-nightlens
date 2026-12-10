@@ -347,6 +347,7 @@ def run_report(
         negative_evidence=negative_evidence,
         counts_override=counts,
         review_budget=budget,
+        deferred_count=len(ranked.deferred),
         over_budget=ranked.over_budget,
         suggestion=ranked.suggestion,
     )

@@ -17,7 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.responses import Response
 
-from nightlens.evidence import EvidenceStore
+from nightlens.evidence import EvidenceNotFound, EvidenceStore
+from nightlens.followup import QUESTION_KINDS
+from nightlens.followup import answer as answer_question
 from nightlens.ingest import scan_pairs
 from nightlens.jobs import JobNotFound, JobStore, NoItems
 from nightlens.review import InvalidVerdictError
@@ -54,6 +56,10 @@ class ReviewIn(BaseModel):
     verdict: str
     note: str = ""
     reviewer: str = ""
+
+
+class AskIn(BaseModel):
+    question: str
 
 
 class JobIn(BaseModel):
@@ -240,6 +246,59 @@ def create_app(
         except AlarmNotFound as exc:
             raise HTTPException(status_code=404, detail="alarm_not_found") from exc
         return {"alarm": detail.alarm, "candidates": list(detail.candidates)}
+
+    @app.post("/api/v1/batches/{batch_id}/alarms/{alarm_id}/ask")
+    def post_ask(
+        batch_id: str, alarm_id: str, body: AskIn
+    ) -> dict[str, Any]:
+        if body.question not in QUESTION_KINDS:
+            raise HTTPException(status_code=422, detail="unknown_question")
+        try:
+            report = store.report(batch_id)
+        except BatchNotFound as exc:
+            raise HTTPException(status_code=404, detail="batch_not_found") from exc
+        except ReportNotFound as exc:
+            raise HTTPException(status_code=404, detail="report_not_found") from exc
+        card = next(
+            (
+                item
+                for item in report.get("queue", [])
+                if item.get("id") == alarm_id
+            ),
+            None,
+        )
+        if card is None:
+            raise HTTPException(status_code=404, detail="alarm_not_found")
+        try:
+            detail = store.alarm_detail(batch_id, alarm_id)
+        except AlarmNotFound as exc:
+            raise HTTPException(status_code=404, detail="alarm_not_found") from exc
+
+        candidate = detail.candidates[0] if detail.candidates else None
+        evidence_map = (candidate or {}).get("evidence") or {}
+        id_to_kind = {
+            str(evidence_id): kind
+            for kind, evidence_id in evidence_map.items()
+            if evidence_id
+        }
+        evidence_index: dict[str, dict[str, Any]] = {}
+        for evidence_id in card.get("evidence_ids") or []:
+            try:
+                catalog.resolve(batch_id, str(evidence_id))
+            except (UnknownBatch, EvidenceNotFound):
+                evidence_index[str(evidence_id)] = {"exists": False}
+            else:
+                evidence_index[str(evidence_id)] = {
+                    "exists": True,
+                    "kind": id_to_kind.get(str(evidence_id), "crop"),
+                }
+
+        alarm = {**card, "batch_id": batch_id}
+        return asdict(
+            answer_question(
+                body.question, alarm, report, candidate, evidence_index
+            )
+        )
 
     @app.get("/api/v1/batches/{batch_id}/reviews")
     def get_batch_reviews(batch_id: str) -> dict[str, Any]:

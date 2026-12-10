@@ -171,6 +171,7 @@ fusion=tardal  weights=[(tardal-dt.pth, present, 1202363), (mask-u2.pth, present
 - TarDAL-DT 已在 Mac CPU 接入并跑通真实 LLVIP 10 组：10/10 fused、`fusion=tardal`、两次 evidence 逐字节一致；模型加载由 `scripts/check_tardal_offline.py` 覆盖。但权重与生成器是 GPL-3.0，分发时须带 `vendor/tardal/LICENSE`。
 - TarDAL 推理输入最长边限制 1024（`TARDAL_MAX_SIDE`）以控制 CPU 内存与耗时；输出按原尺寸回放。该限制会影响极细纹理，演示机若要全分辨率需单独评估。
 - 经典 Laplacian 仍是默认后端：零 torch/权重依赖，断网最稳；TarDAL 需显式 `--backend tardal --weights weights/v1`。
+- `--device {cpu,cuda}` 已接到 TarDAL（默认 `cpu`）；CUDA 显存/耗时/输出一致性只能在演示机验证，Mac 只验证了「无 CUDA 时显式退出 3」与 CPU 路径不回归。
 - 10 组真实 LLVIP 已在 Mac 上跑通（classical、`--qc-profile night`）：9 `ok` + 1 `degraded`（190302 位移粗检保留），10/10 融合与证据落盘；默认档位 10/10 `degraded`，原因是夜间低照度与异源相位峰，见 D-013。
 - night 档位的 64 px 与 1.0/5.0 仅由这 10 组校准，样本扩大前不再放宽；默认档位不做自动切换。
 - 扫描已覆盖单文件 16 MB 上限、配对原因码、断点续跑与原子 manifest。
@@ -203,4 +204,6 @@ fusion=tardal  weights=[(tardal-dt.pth, present, 1202363), (mask-u2.pth, present
 | 3 TarDAL 后端（单元） | `.venv/bin/pytest -q tests/test_fuse.py tests/test_batch.py` | 23 passed；红：`ModuleNotFoundError: nightlens.tardal_net` / `FusionUnavailable`；本地 checkpoint 可加载、64×64 输出确定性、缺权重退出 3、batch 记录 `fusion=tardal` |
 | 3/5 TarDAL 真实 10 组 | `.venv/bin/python -m nightlens.batch --input /tmp/nightlens-llvip10/in --out .../out-tardal --weights weights/v1 --backend tardal --qc-profile night` | `done`；10/10 fused，`fusion=tardal`，权重 sha256 落盘；两次运行 evidence 逐张一致；Mac CPU 28.46 s / 12.0 s，**不作性能结论** |
 | 3 TarDAL 模型加载门禁 | `bash scripts/check.sh` | `model-load` 不再跳过：64×64 CPU 8 ms，sha256 `2012ccfe1005e9a4`，两次一致 |
+| 3b TarDAL `--device`（#37） | `.venv/bin/pytest -q tests/test_fuse.py tests/test_batch.py` | fuse 11 passed / batch 15 passed；`device` 只接受 `cpu`/`cuda`；CPU 默认路径不变；无 CUDA 机器请求 `cuda` 抛 `FusionUnavailable` 且 batch 退出 3（消息含 cuda）；**CUDA 实机推理未验证**，待演示机 S-001 |
+| 3b 全量门禁 | `bash scripts/check.sh` | tests 343 passed，ruff 0，mypy 0，web 15 passed，`model-load` ok |
 

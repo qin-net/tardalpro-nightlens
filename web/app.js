@@ -403,6 +403,11 @@
       nodes.push(el("p", "warning", report.suggestion));
     }
 
+    const deferredNote = L.deferredNote(report);
+    if (deferredNote) {
+      nodes.push(el("p", "muted", deferredNote));
+    }
+
     if (!queue.length) {
       nodes.push(el("p", "empty", "本批无可疑目标。"));
     } else {
@@ -615,6 +620,67 @@
     return form;
   }
 
+  function followupPanel(batchId, alarmId) {
+    const wrap = el("div", "followup");
+    const buttons = el("div", "followup-actions");
+    const output = el("div", "followup-answer");
+    const kinds = [
+      ["grade_reason", "为什么是这个等级"],
+      ["evidence_location", "证据在哪"],
+      ["priority", "今晚先看哪几条"],
+    ];
+    kinds.forEach(function (entry) {
+      const button = el("button", "primary", entry[1]);
+      button.type = "button";
+      button.addEventListener("click", function () {
+        button.disabled = true;
+        api(
+          "/api/v1/batches/" +
+            encodeURIComponent(batchId) +
+            "/alarms/" +
+            encodeURIComponent(alarmId) +
+            "/ask",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: entry[0] }),
+          }
+        )
+          .then(function (data) {
+            const answer = el(
+              "p",
+              data.refused ? "warning" : "",
+              data.answer
+            );
+            const nodes = [answer];
+            if (data.missing && data.missing.length) {
+              nodes.push(el("p", "muted", "缺少：" + data.missing.join("、")));
+            }
+            if (data.refs && data.refs.length) {
+              const refs = el("ul", "refs");
+              data.refs.forEach(function (ref) {
+                refs.append(el("li", undefined, ref.type + " · " + ref.id));
+              });
+              nodes.push(refs);
+            }
+            output.replaceChildren.apply(output, nodes);
+          })
+          .catch(function (error) {
+            output.replaceChildren(
+              el("p", "warning", "未获取到回答，请重试。")
+            );
+            showError(error);
+          })
+          .finally(function () {
+            button.disabled = false;
+          });
+      });
+      buttons.append(button);
+    });
+    wrap.append(buttons, output);
+    return wrap;
+  }
+
   async function renderAlarm(params) {
     const alarmId = params.alarm_id;
     const detail = await api("/api/v1/alarms/" + encodeURIComponent(alarmId));
@@ -690,6 +756,9 @@
         L.vlmLabel(candidate.vlm && candidate.vlm.status)
       )
     );
+
+    nodes.push(el("h2", undefined, "追问"));
+    nodes.push(followupPanel(batchId, alarmId));
 
     nodes.push(el("h2", undefined, "证据图"));
     const grid = el("div", "evidence-grid");

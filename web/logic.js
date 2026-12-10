@@ -94,6 +94,18 @@
     return Number.isFinite(rank) && Number.isFinite(budget) && budget > 0 && rank > budget;
   }
 
+  function deferredNote(report) {
+    const source = report || {};
+    const deferred = Number(source.deferred_count);
+    if (!Number.isFinite(deferred) || deferred <= 0) {
+      return "";
+    }
+    const budget = Number(source.review_budget);
+    const suffix =
+      Number.isFinite(budget) && budget > 0 ? "（预算 " + budget + " 条）" : "";
+    return "另有 " + deferred + " 条因复核预算推迟" + suffix + "。";
+  }
+
   function evidenceUrl(batchId, evidenceId) {
     return (
       "/api/v1/batches/" +
@@ -137,6 +149,7 @@
     countRows: countRows,
     formatTime: formatTime,
     isOverBudget: isOverBudget,
+    deferredNote: deferredNote,
     evidenceUrl: evidenceUrl,
     parseRoute: parseRoute,
   };

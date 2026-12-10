@@ -174,9 +174,19 @@ pipeline_report: 8 passed（真实候选契约、拒绝对不出告警、缺候�
   缺配对 anomaly、预算下 counts 不丢、CLI、确定性）
 review: 9 passed；复核生成 report_v2，v1 保留
 check.sh: tests 310 passed，ruff 0，mypy 0，web 11；model-load 因 S-001 跳过
-真实 10 组（night 档 + 真实 YOLOX 候选，无 VLM）:
+真实 10 组（night 档 + 真实 YOLOX 候选，无 VLM）— **旧规则 R2/R4（2026-12-07）**:
   exit=0，counts high=0 / mid=31 / pending=19 / normal=0，队列 20（budget=20）
   anomalies=[llvip_190302: misaligned]，negative_evidence=0，manifest_ref=in-20261207T035130572206Z
+  ↑ 这份数字证明旧规则下「关掉 VLM 就没有高危」，是 D-018 的事实依据
+
+真实 10 组（同一批候选，无 VLM）— **D-018 新规则（2026-12-08，Windows 演示机）**:
+  counts {"high": 6, "mid": 25, "pending": 19, "normal": 0}
+  双源 9 条 IoU: min 0.7114 / p25 0.7805 / median 0.8028 / p75 0.8528 / max 0.9065
+    9/9 ≥ 0.5 阈值 → R2 命中；其中 3 条在 llvip_190302（q_pair=degraded）被 R1 封顶 pending
+  6 条 high 来自 5 个 clip：190001×2 / 190152 / 190202 / 190252 / 190452
+  预算 20 → 队列 = 6 高 + 14 中，另有 11 中 + 19 待确认被推迟
+  简报明示：report.json `deferred_count=30`；report.md「复核队列：20 条（预算 20）」「推迟：30 条」
+  负向验证：阈值 0.5 未调整；若当时把 0.5 当拍脑袋改掉，就会得到错误的结论
   evidence/ 59 张（41 单源 + 9 双源 × 2），report.json/report.md 双文件
   连跑两次 report.json sha256 均为 37f7ce0d…，report.md 均为 333215b4…，证据目录逐字节一致
 ```
@@ -199,7 +209,7 @@ Mac CPU 只做跑通；等级分布是未校准阈值的实验输出，不作为
 | 10 全量门禁 | `bash scripts/check.sh` | tests 48 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 | 11 `rank()` + 预算 | `.venv/bin/pytest -q tests/test_rank.py` | 10 passed；红：`ModuleNotFoundError: No module named 'nightlens.rank'` |
 | 11 全量门禁 | `bash scripts/check.sh` | tests 58 passed，ruff 0，mypy 0 |
-| 12 模板简报 + 降级 | `.venv/bin/pytest -q tests/test_report.py` | 8 passed；红：`ModuleNotFoundError: No module named 'nightlens.report'` |
+| 12 模板简报 + 降级 | `.venv/bin/pytest -q tests/test_report.py` | 10 passed；红：`ModuleNotFoundError: No module named 'nightlens.report'` |
 | 12 全量门禁 | `bash scripts/check.sh` | tests 66 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 | 13 `reviews` 回写 + 版本号 | `.venv/bin/pytest -q tests/test_review.py` | 9 passed；红：`ModuleNotFoundError: No module named 'nightlens.review'` |
 | 13 全量门禁 | `bash scripts/check.sh` | tests 75 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
@@ -214,8 +224,11 @@ Mac CPU 只做跑通；等级分布是未校准阈值的实验输出，不作为
 | NL-12 全量门禁 | `bash scripts/check.sh` | tests 128 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
 | 切片间胶水 + 合成端到端 | `.venv/bin/pytest -q tests/test_pipeline.py` | 7 passed；红：`ModuleNotFoundError: No module named 'nightlens.pipeline'` |
 | 胶水全量门禁 | `bash scripts/check.sh` | tests 146 passed，ruff 0，mypy 0；`model-load` 因 S-001 未跑跳过 |
-| 14 批处理入口（无 VLM） | `.venv/bin/pytest -q tests/test_pipeline_report.py` | 8 passed；红：`ImportError: cannot import name 'run_report'`；候选契约/拒绝对/缺配对/坏 JSON/预算 counts/确定性/CLI |
+| 14 批处理入口（无 VLM） | `.venv/bin/pytest -q tests/test_pipeline_report.py` | 9 passed；红：`ImportError: cannot import name 'run_report'`；候选契约/拒绝对/缺配对/坏 JSON/预算 counts/确定性/CLI/真实形状 deferred=30 |
 | 14 真实 10 组简报 | `.venv/bin/python -m nightlens.pipeline --pairs .../out-final-night/pairs.jsonl --candidates .../candidates-yolox/candidates.jsonl --out .../report-yolox --budget 20` | exit 0；mid 31 / pending 19，队列 20，anomaly `llvip_190302: misaligned`，evidence 59，report 双文件；两次 hash 一致 |
 | 14 全量门禁 | `bash scripts/check.sh` | tests 310 passed，ruff 0，mypy 0，web 11；`model-load` 因 S-001 跳过 |
+
+| 14b 复核预算简报明示（#34） | `.venv/bin/pytest -q tests/test_report.py tests/test_pipeline_report.py tests/test_store.py`<br>`node --test tests/web/logic.test.js` | report 10 passed / pipeline_report 9 passed / store 14 passed / web 15 passed；真实形状（高 6 / 中 25 / 待确认 19，预算 20）→ 队列 20、`deferred_count=30`、report.md「推迟：30 条」、简报页「另有 30 条因复核预算推迟（预算 20 条）」 |
+| 14b 全量门禁 | `bash scripts/check.sh` | tests 340 passed，ruff 0，mypy 0，web 15 passed，`model-load` ok（`sha256:2012ccfe1005e9a4`） |
 
 | 10b 双源 IoU 只读统计 | `.venv/bin/pytest -q tests/test_analysis.py` | 5 passed；`nightlens/analysis.py` + `scripts/iou_report.py`；只统计双源，单源与派生不参与，缺框报 `TypeError`/`ValueError` 且带 candidate_id |

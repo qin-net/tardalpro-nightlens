@@ -107,6 +107,19 @@ test("app sends the access token and offers a token gate", () => {
   assert.match(app, /需要访问码/);
 });
 
+test("detail page offers exactly the three fixed follow-up questions", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "../../web/app.js"),
+    "utf8"
+  );
+
+  assert.match(app, /\/ask/);
+  assert.match(app, /"grade_reason"/);
+  assert.match(app, /"evidence_location"/);
+  assert.match(app, /"priority"/);
+  assert.match(app, /未获取到回答/);
+});
+
 test("vlm states use three distinct texts", () => {
   const labels = ["not_run", "unknown", "skipped_budget"].map(L.vlmLabel);
 
@@ -147,6 +160,15 @@ test("budget boundary marks only rows after the budget", () => {
   assert.equal(L.isOverBudget(21, 20), true);
   assert.equal(L.isOverBudget(0, 20), false);
   assert.equal(L.isOverBudget(5, 0), false);
+});
+
+test("deferred note states the count and never invents one", () => {
+  assert.equal(
+    L.deferredNote({ deferred_count: 30, review_budget: 20 }),
+    "另有 30 条因复核预算推迟（预算 20 条）。"
+  );
+  assert.equal(L.deferredNote({ deferred_count: 0, review_budget: 20 }), "");
+  assert.equal(L.deferredNote({ review_budget: 20 }), "");
 });
 
 test("evidence URLs encode ids and contain no filesystem paths", () => {

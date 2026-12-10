@@ -38,6 +38,7 @@ class ReportData:
     negative_evidence: int = 0
     counts_override: dict[str, int] | None = None
     review_budget: int = 20
+    deferred_count: int = 0
     over_budget: bool = False
     suggestion: str | None = None
 
@@ -71,6 +72,7 @@ def _payload(data: ReportData) -> dict:
         "manifest_ref": data.manifest_ref,
         "negative_evidence": data.negative_evidence,
         "review_budget": data.review_budget,
+        "deferred_count": data.deferred_count,
         "over_budget": data.over_budget,
         "suggestion": data.suggestion,
     }
@@ -87,6 +89,8 @@ def render_markdown(payload: dict) -> str:
         f"- 告警：{len(payload['queue'])} 条",
         f"- 正常：{counts['normal']} 条",
         f"- 阴性证据：{payload['negative_evidence']} 条",
+        f"- 复核队列：{len(payload['queue'])} 条（预算 {payload['review_budget']}）",
+        f"- 推迟：{payload['deferred_count']} 条",
         "",
         "## 分级计数",
         "",

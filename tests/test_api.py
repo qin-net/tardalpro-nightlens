@@ -80,6 +80,88 @@ def test_catalog_keeps_traversal_guard(tmp_path: Path) -> None:
         catalog.resolve("B1", "Eabc123/../../secret")
 
 
+def _followup_client(tmp_path: Path) -> tuple[TestClient, BatchStore]:
+    root = tmp_path / "B1"
+    root.mkdir()
+    (root / "Evi.png").write_bytes(b"\x89PNG vi")
+    (root / "Eir.png").write_bytes(b"\x89PNG ir")
+    store = BatchStore(tmp_path / "state.db")
+    store.create_batch(
+        "B1",
+        [
+            CandidateRecord(
+                id="c1",
+                support=("vi", "ir"),
+                n_independent=2,
+                evidence_ids=("Evi", "Eir"),
+                evidence_meta={"vi": "Evi", "ir": "Eir"},
+                support_meta={
+                    "vi": {"box": [0.0, 0.0, 10.0, 10.0]},
+                    "ir": {"box": [0.0, 0.0, 10.0, 10.0]},
+                },
+            )
+        ],
+    )
+    store.grade("B1")
+    return TestClient(create_app({"B1": root}, store)), store
+
+
+def test_followup_answers_three_questions_with_refs(tmp_path: Path) -> None:
+    client, _ = _followup_client(tmp_path)
+
+    grade = client.post(
+        "/api/v1/batches/B1/alarms/AL-c1/ask",
+        json={"question": "grade_reason"},
+    )
+    location = client.post(
+        "/api/v1/batches/B1/alarms/AL-c1/ask",
+        json={"question": "evidence_location"},
+    )
+    priority = client.post(
+        "/api/v1/batches/B1/alarms/AL-c1/ask",
+        json={"question": "priority"},
+    )
+
+    assert grade.status_code == 200
+    assert grade.json()["refused"] is False
+    assert "R2" in grade.json()["answer"]
+    assert {"type": "evidence", "id": "Evi"} in grade.json()["refs"]
+    assert location.status_code == 200
+    assert "/api/v1/batches/B1/evidence/Evi" in location.json()["answer"]
+    assert priority.status_code == 200
+    assert "预算 20 条" in priority.json()["answer"]
+
+
+def test_followup_rejects_unknown_question_and_alarm(tmp_path: Path) -> None:
+    client, _ = _followup_client(tmp_path)
+
+    unknown_question = client.post(
+        "/api/v1/batches/B1/alarms/AL-c1/ask",
+        json={"question": "free_chat"},
+    )
+    unknown_alarm = client.post(
+        "/api/v1/batches/B1/alarms/AL-missing/ask",
+        json={"question": "grade_reason"},
+    )
+
+    assert unknown_question.status_code == 422
+    assert unknown_alarm.status_code == 404
+
+
+def test_followup_refuses_when_evidence_file_is_missing(tmp_path: Path) -> None:
+    client, _ = _followup_client(tmp_path)
+    (tmp_path / "B1" / "Eir.png").unlink()
+
+    response = client.post(
+        "/api/v1/batches/B1/alarms/AL-c1/ask",
+        json={"question": "evidence_location"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["refused"] is True
+    assert "evidence:Eir" in response.json()["missing"]
+
+
 def test_evidence_route_returns_png(tmp_path: Path) -> None:
     client = _client(tmp_path)
 

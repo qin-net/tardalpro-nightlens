@@ -72,7 +72,7 @@ def _write_jsonl(path: Path, rows: list[dict]) -> Path:
 
 def _pairs(tmp_path: Path, rows: list[dict]) -> Path:
     for index, row in enumerate(rows):
-        value = 60 + index * 10
+        value = 60 + (index * 10) % 150
         _image(
             Path(row["vi_path"].replace("/in", str(tmp_path / "in"))),
             value=value,
@@ -232,3 +232,31 @@ def test_budget_keeps_all_graded_counts(tmp_path: Path, budget: int) -> None:
     assert outcome.exit_code == 0
     assert payload["counts"]["high"] == 2
     assert len(payload["queue"]) == 2  # 高风险必进队，不因预算截断
+
+
+def test_deferred_count_matches_real_batch_shape(tmp_path: Path) -> None:
+    """真实批次形状：高 6 / 中 25 / 待确认 19，预算 20 → 推迟 30。"""
+    pairs = _pairs(tmp_path, [_pair(f"clip{index}") for index in range(50)])
+    rows = [
+        _candidate(f"high-{index}", f"clip{index}", support=["vi", "ir"])
+        for index in range(6)
+    ]
+    rows += [
+        _candidate(f"mid-{index}", f"clip{index}", support=["ir"], fused=True)
+        for index in range(6, 31)
+    ]
+    rows += [
+        _candidate(f"pending-{index}", f"clip{index}", support=["vi"])
+        for index in range(31, 50)
+    ]
+    candidates = _write_jsonl(tmp_path / "candidates.jsonl", rows)
+
+    outcome = run_report(pairs, candidates, tmp_path / "out", batch_id="B-real", budget=20)
+
+    payload = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
+    assert outcome.exit_code == 0
+    assert payload["counts"] == {"high": 6, "mid": 25, "pending": 19, "normal": 0}
+    assert len(payload["queue"]) == 20
+    assert payload["deferred_count"] == 30
+    report_md = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+    assert "推迟：30 条" in report_md

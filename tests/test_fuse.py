@@ -15,6 +15,14 @@ REAL_TARDAL_WEIGHT = (
 )
 
 
+def _cuda_available() -> bool:
+    try:
+        import torch
+    except ModuleNotFoundError:
+        return False
+    return bool(torch.cuda.is_available())
+
+
 def _write(tmp_path, name: str, image: np.ndarray):
     path = tmp_path / name
     cv2.imwrite(str(path), image)
@@ -127,3 +135,19 @@ def test_tardal_real_weight_smoke(tmp_path):
 def test_unknown_backend_is_rejected(tmp_path):
     with pytest.raises(FusionUnavailable, match="unknown fusion backend"):
         make_backend("magic", weights_dir=tmp_path)
+
+
+def test_tardal_rejects_unknown_device(tmp_path):
+    with pytest.raises(ValueError, match="device"):
+        make_backend("tardal", weights_dir=tmp_path, device="mps")
+
+
+@pytest.mark.skipif(
+    _cuda_available(),
+    reason="this machine has CUDA; the explicit-failure path is not reachable",
+)
+def test_tardal_cuda_without_runtime_is_explicit():
+    with pytest.raises(FusionUnavailable, match="cuda"):
+        make_backend(
+            "tardal", weights_dir=REAL_TARDAL_WEIGHT.parent, device="cuda"
+        )

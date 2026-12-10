@@ -115,6 +115,14 @@ def _torch_available() -> bool:
     return importlib.util.find_spec("torch") is not None
 
 
+def _cuda_available() -> bool:
+    if not _torch_available():
+        return False
+    import torch
+
+    return bool(torch.cuda.is_available())
+
+
 def _find_tardal_weight(weights_dir: Path | None) -> Path | None:
     """只在本地找 ``tardal-dt.pth``；绝不下载，也绝不从网络补权重。"""
     if weights_dir is not None:
@@ -153,11 +161,20 @@ class TarDALFusion:
         weights_dir: Path | None = None,
         *,
         max_side: int = TARDAL_MAX_SIDE,
+        device: str = "cpu",
     ) -> None:
         if max_side < 1:
             raise ValueError(f"max_side must be >= 1, got {max_side}")
+        if device not in {"cpu", "cuda"}:
+            raise ValueError(f"device must be 'cpu' or 'cuda', got {device!r}")
+        if device == "cuda" and not _cuda_available():
+            raise FusionUnavailable(
+                "TarDAL device 'cuda' requested but torch.cuda is not available; "
+                "run with --device cpu"
+            )
         self.weights_dir = Path(weights_dir) if weights_dir is not None else None
         self.max_side = max_side
+        self.device = device
         self._weight_path = _find_tardal_weight(self.weights_dir)
         self._model: Any | None = None
         if self.available:
@@ -190,10 +207,10 @@ class TarDALFusion:
         model = TardalGenerator()
         try:
             state = torch.load(
-                self._weight_path, map_location="cpu", weights_only=True
+                self._weight_path, map_location=self.device, weights_only=True
             )
         except TypeError:  # pragma: no cover - old torch without weights_only
-            state = torch.load(self._weight_path, map_location="cpu")
+            state = torch.load(self._weight_path, map_location=self.device)
         except Exception as exc:
             raise FusionUnavailable(
                 f"TarDAL checkpoint could not be loaded: {exc}"
@@ -213,6 +230,7 @@ class TarDALFusion:
                 f"TarDAL checkpoint is incompatible with the generator: {exc}"
             ) from exc
         model.eval()
+        model.to(self.device)
         self._model = model
 
     def fuse(self, ir_path: Path, vi_path: Path) -> np.ndarray:
@@ -247,10 +265,10 @@ class TarDALFusion:
         ycrcb = cv2.cvtColor(vi, cv2.COLOR_BGR2YCrCb)
         ir_tensor = torch.from_numpy(
             np.ascontiguousarray(ir, dtype=np.float32) / 255.0
-        )[None, None]
+        )[None, None].to(self.device)
         vi_tensor = torch.from_numpy(
             np.ascontiguousarray(ycrcb[:, :, 0], dtype=np.float32) / 255.0
-        )[None, None]
+        )[None, None].to(self.device)
         with torch.inference_mode():
             fused = self._model(ir_tensor, vi_tensor)
         fused_y = (
@@ -277,10 +295,10 @@ class TarDALFusion:
 
 
 def make_backend(
-    name: str, *, weights_dir: Path | None = None
+    name: str, *, weights_dir: Path | None = None, device: str = "cpu"
 ) -> FusionBackend:
     if name == "classical":
         return ClassicalFusion()
     if name == "tardal":
-        return TarDALFusion(weights_dir)
+        return TarDALFusion(weights_dir, device=device)
     raise FusionUnavailable(f"unknown fusion backend: {name!r}")

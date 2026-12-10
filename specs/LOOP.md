@@ -7,10 +7,18 @@
 
 | 字段 | 值 |
 |---|---|
-| 当前切片 | 007-mobile-client（#30–#32 已完成；#33 待真实手机热点） |
-| 下一个 | #33 手机热点实测；Windows 侧同时执行 `WINDOWS_TASK_2026-12-08.md` |
-| 状态 | 进行中：局域网 token + Bearer 鉴权 + 手机布局自动化通过；门禁 338 + web 14 |
-| 阻塞 | #33 缺演示机与手机；S-001 已部分解除（Windows RTX 4060 有 CPU/CUDA 检测数据）；VLM 已退出定级关键路径（D-018），S-002 不再是 P0 阻塞；仍缺真实 10 组双源 IoU 分布 → 决定真实批次出几条「高」 |
+| 当前切片 | 008-follow-up-qa（实现与自动化通过；10 条真实抽样待数据） |
+| 下一个 | 演示机：10 条真实告警追问抽样（008 第 4 节）→ #33 手机实测 → #35 框位现场看 |
+| 状态 | 不需要外部条件的代码/文档任务已清空；#34 预算明示、#37 TarDAL device、NL-16 实现完成 |
+| 阻塞 | #33 缺演示机 + 手机；#35 截图未拉取，演示机现场看；NL-16 抽样缺 `llvip10` 数据；**G1 参赛资格仍无书面答复（最高风险）**；G3 附件一未拿到 |
+
+## 交接须知（给下一个 agent）
+
+1. **先读**：`PROMPT.md` → 本文件 → `specs/DECISIONS.md` → 当前切片规格。不要凭 `doc/` 下的旧方案动手，那些是历史材料。
+2. **唯一事实源**：功能 ID 在 `需求文档.md`，流程在 `夜瞳NightLens_Workflow_v2.md`，技术决策在 `specs/DECISIONS.md`。三者与代码冲突时，先改文档再改代码。
+3. **不要做的事**：不要把「估算值/随机数」写进材料（D-003）；不要让 `derived` 参与定级（D-006）；不要让 `high` 依赖 VLM（D-018）；不要在运行时下载权重（D-002）。
+4. **「完成」的定义**：第 7 节有真实命令与输出。没有证据不写完成，写「进行中」。
+5. **当前最重要的不是代码**：G1 参赛资格没书面答复，一切归零。这条只有人能推。
 
 ## 队列
 
@@ -48,7 +56,12 @@
 | 30 | 007 | `validate_host` 放宽：`0.0.0.0` 必须伴 `--token`，否则退出 2；补 3 条启动用例 | 完成（`tests/test_api.py` 33 passed；CLI 拒绝无 token 启动） |
 | 31 | 007 | Bearer 中间件 + 401/403 用例（`POST /grade` 对 token 客户端 403） | 完成（token 保护 `/api/v1/*`；`POST /grade` 403；curl 0.0.0.0 实测 401/401/200/403） |
 | 32 | 007 | 手机视口 CSS 断点 + 44px 触控 + 提交失败态与重试 | 完成（720px 单列、表格内滚动、44px；token 入口；web 14 passed） |
-| 33 | 007 | 热点下手机实测一次「打开 → 看三图 → 确认 → 演示机见 v2」 | 32（待演示机 + 手机） |
+| 33 | 007 | 热点下手机实测一次「打开 → 看三图 → 确认 → 演示机见 v2」 | 32（待演示机 + 手机，**不可在 Mac 上替代**） |
+| 34 | 003 | 复核预算实测：真实 6 高/25 中/19 待确认下，队列 20 条的「推迟 30 条」是否被简报正确表达 | 完成（`report.json` 新增 `deferred_count=30`，`report.md` 与简报页均明示；pipeline 真实形状用例 + web 15 passed，门禁 340） |
+| 35 | 005 | 人工肉眼复核详情页框位置（7.4 第 5 项）：用 `WINDOWS_REPORT.md` 9.3 节已留截图，逐条对框 ±2px | 截图未随 git 拉取；2026-12-09 决定跳过，演示机现场看 |
+| 36 | 004 | NL-16 追问模板：三类固定问题 + 证据不足拒答 + 10 条抽样口径 | 完成（`specs/008-follow-up-qa.md`：定级依据 / 证据位置 / 处置优先级；三类拒答；10 条抽样口径） |
+| 37 | 001 | TarDAL 加 `device` 参数走 CUDA（当前 19.5 s 纯 CPU），须先量 CPU 基线已记录 | 进行中（`--device cpu/cuda` 已接；无 CUDA 显式退出 3、CPU 不回归已验证；CUDA 实机待演示机 S-001） |
+| 38 | 008 | NL-16 实现：`followup.py` + `POST /ask` + 详情页三按钮 + 10 条真实抽样 | 进行中（代码/单测/API/UI 完成：followup 10 + api 36 + web 16，门禁 356；真实 10 条待 `llvip10`） |
 
 ## 并行可做的 spike（不占功能队列）
 
@@ -106,6 +119,10 @@
 - 007 / 任务 30：`validate_host()` 支持 `0.0.0.0 + --token`，无 token 退出 2；回环默认不变；CLI 新增 `--token`/`--allow-lan` 并打印 token；`tests/test_api.py` 33 passed。
 - 007 / 任务 31：Bearer 中间件保护 `/api/v1/*`，缺失/错误 → 401，`POST /grade` → 403；证据路由仍走白名单；静态壳公开；真实 `0.0.0.0:8877` curl 冒烟 401/401/200/403。
 - 007 / 任务 32：手机 720px 断点（计数两列、证据/表单单列、表格内横向滚动）、按钮/输入 44px；`sessionStorage` 访问码入口与「未提交，请重试」；`node --test` 14 passed。
+- 003 / 任务 34：简报明示复核预算推迟数：`ReportData.deferred_count` → `report.json` / `report.md` / 简报页；pipeline 真实形状用例（高 6 / 中 25 / 待确认 19，预算 20 → 队列 20、推迟 30）与 store 版本化报告同步；门禁 340 passed，web 15 passed。
+- 001 / 任务 37：TarDAL `device` 参数（`--device cpu|cuda`，默认 cpu）；CUDA 不可用时构造即报 `FusionUnavailable`、batch 退出 3；CPU 路径无回归（fuse 11 + batch 15 passed）。CUDA 实机未验证。
+- 004 / 任务 36：NL-16 模板定稿，新增 `specs/008-follow-up-qa.md`：Q1 定级依据 / Q2 证据位置 / Q3 处置优先级；拒答三类（未知告警、证据缺失、报告字段不足）；10 条抽样口径。实现见 #38。
+- 008 / 任务 38：`nightlens/followup.py`（三类固定问题、模板回答、`refs` 出处、确定性与五类拒答）+ `POST /api/v1/batches/{id}/alarms/{id}/ask`（404/422/200，token 中间件覆盖）+ 详情页三个追问按钮与失败文案；followup 10 passed、api 36 passed、web 16 passed，门禁 356。真实 10 条抽样待数据。
 
 ## 上次更新
 
@@ -124,6 +141,16 @@
 
 2026-12-08（D-018 定级解耦）：`grade()` 改为只用检测证据定级——双源 IoU≥0.5 → 高，VLM/人工只在基础等级上加减一档，单源封顶「中」，缺框按未对齐处理。`CandidateRecord` 与 `pipeline` 透传 `support_meta.box`。`tests/test_grade.py` 重写为 22 条；全仓 328 passed、ruff/mypy 0、web 12 passed、`model-load` ok。同步改 `003` 规格 3.1/4/5 节、`Workflow v2` 5.3 规则表与 8.2 判据、`web/logic.js` 理由文案。**未验证**：真实 LLVIP 9 条双源候选的 IoU 分布，故「真实批次出几条高」尚无数字。
 
-2026-12-08（交付分工）：新增 `WINDOWS_TASK_2026-12-08.md`（真实批次新规则复查 + IoU 分布 + 四页人工走查，明确禁止调阈值），新增只读统计 `nightlens/analysis.py` + `scripts/iou_report.py`（5 passed）。本地继续 #30–#33。
+2026-12-08（交付分工）：新增 `WINDOWS_TASK_2026-12-08.md`（真实批次新规则复查 + IoU 分布 + 四页人工走查，明确禁止调阈值），新增只读统计 `nightlens/analysis.py` + `scripts/iou_report.py`（5 passed）。
 
 2026-12-08（007 自动化）：#30–#32 完成。`validate_host` 允许 `0.0.0.0` + token、无 token 退出 2；Bearer 中间件保护 `/api/v1/*`，`POST /grade` 对 token 客户端 403；手机 720px 单列布局、44px 触控、访问码入口与提交失败重试。`tests/test_api.py` 33 passed、web 14 passed、全量门禁 338 passed + model-load。剩余 #33 真实手机热点实测，缺演示机与手机。
+
+2026-12-09（D-018 真实数据验证）：Windows 复查结果 `high 6 / mid 25 / pending 19`，双源 9 条全部 IoU ≥ 0.5（min 0.7114 / median 0.8028 / max 0.9065）；3 条 `llvip_190302` 因 `degraded` 封顶 pending。**0.5 阈值不需调整**。四页走查程序化 9/10，第 5 项待肉眼。门禁 337 passed（沙箱内）/338（外），ruff/mypy 0，web 14。
+
+2026-12-09（#34 预算明示）：`ReportData.deferred_count` 写入 `report.json`，`report.md` 增加「复核队列 / 推迟」两行，简报页显示「另有 N 条因复核预算推迟（预算 M 条）」。pipeline 真实形状用例：高 6 / 中 25 / 待确认 19，预算 20 → 队列 20、推迟 30；store 版本化报告同步。门禁 340 passed，ruff/mypy 0，web 15 passed，model-load ok。下一步仍为 #35（缺 Windows 截图，本地阻塞）→ #36。
+
+2026-12-09（#37 TarDAL device）：`TarDALFusion(device="cpu"|"cuda")` + `make_backend(device=)` + batch `--device`；`torch.load(map_location=device)`、模型与张量 `.to(device)`。无 CUDA 机器请求 cuda 显式 `FusionUnavailable`，batch 退出 3；CPU 默认路径不回归。fuse 11 / batch 15 passed；门禁 343 passed，web 15。CUDA 实机推理、显存与一致性仍未验证，归 S-001。
+
+2026-12-09（#36 NL-16 模板）：按用户选择定稿三类问题「定级依据 / 证据位置 / 处置优先级」，新增 `specs/008-follow-up-qa.md`（含三类拒答与 10 条抽样口径），README/REQUIREMENTS 同步；`NL-16` 仍为未做，下一步按 008 第 6 节实现（P1）。#35 截图未拉取，已决定跳过、演示机现场看。
+
+2026-12-09（#38 NL-16 实现）：新增 `nightlens/followup.py`（三类固定问题、模板回答、`refs` 出处清单、同一输入同答案；拒答：空/未知 reason_code、无 evidence_id、证据文件缺失、derived 冒充独立证据、缺预算字段）与 `POST /api/v1/batches/{id}/alarms/{id}/ask`（404/422/200，token 中间件覆盖），详情页加三个追问按钮和「未获取到回答，请重试」。followup 10 passed、api 36 passed、web 16 passed，门禁 356 passed，ruff/mypy 0，model-load ok。10 条真实告警抽样待演示机与 `llvip10` 数据，`NL-16` 标进行中。
