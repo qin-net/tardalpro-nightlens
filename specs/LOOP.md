@@ -61,7 +61,7 @@
 | 35 | 005 | 人工肉眼复核详情页框位置（7.4 第 5 项）：用 `WINDOWS_REPORT.md` 9.3 节已留截图，逐条对框 ±2px | 截图未随 git 拉取；2026-12-09 决定跳过，演示机现场看 |
 | 36 | 004 | NL-16 追问模板：三类固定问题 + 证据不足拒答 + 10 条抽样口径 | 完成（`specs/008-follow-up-qa.md`：定级依据 / 证据位置 / 处置优先级；三类拒答；10 条抽样口径） |
 | 37 | 001 | TarDAL 加 `device` 参数走 CUDA（当前 19.5 s 纯 CPU），须先量 CPU 基线已记录 | 进行中（`--device cpu/cuda` 已接；无 CUDA 显式退出 3、CPU 不回归已验证；CUDA 实机待演示机 S-001） |
-| 38 | 008 | NL-16 实现：`followup.py` + `POST /ask` + 详情页三按钮 + 10 条真实抽样 | 进行中（代码/单测/API/UI 完成：followup 10 + api 36 + web 16，门禁 356；真实 10 条待 `llvip10`） |
+| 38 | 008 | NL-16 实现：`followup.py` + `POST /ask` + 详情页三按钮 + 10 条真实抽样 | 进行中（代码/单测/API/UI 完成：followup 10 + api 36 + web 18，门禁 356；真实 10 条待 `llvip10`） |
 
 ## 并行可做的 spike（不占功能队列）
 
@@ -122,7 +122,8 @@
 - 003 / 任务 34：简报明示复核预算推迟数：`ReportData.deferred_count` → `report.json` / `report.md` / 简报页；pipeline 真实形状用例（高 6 / 中 25 / 待确认 19，预算 20 → 队列 20、推迟 30）与 store 版本化报告同步；门禁 340 passed，web 15 passed。
 - 001 / 任务 37：TarDAL `device` 参数（`--device cpu|cuda`，默认 cpu）；CUDA 不可用时构造即报 `FusionUnavailable`、batch 退出 3；CPU 路径无回归（fuse 11 + batch 15 passed）。CUDA 实机未验证。
 - 004 / 任务 36：NL-16 模板定稿，新增 `specs/008-follow-up-qa.md`：Q1 定级依据 / Q2 证据位置 / Q3 处置优先级；拒答三类（未知告警、证据缺失、报告字段不足）；10 条抽样口径。实现见 #38。
-- 008 / 任务 38：`nightlens/followup.py`（三类固定问题、模板回答、`refs` 出处、确定性与五类拒答）+ `POST /api/v1/batches/{id}/alarms/{id}/ask`（404/422/200，token 中间件覆盖）+ 详情页三个追问按钮与失败文案；followup 10 passed、api 36 passed、web 16 passed，门禁 356。真实 10 条抽样待数据。
+- 008 / 任务 38：`nightlens/followup.py`（三类固定问题、模板回答、`refs` 出处、确定性与五类拒答）+ `POST /api/v1/batches/{id}/alarms/{id}/ask`（404/422/200，token 中间件覆盖）+ 详情页三个追问按钮与失败文案；followup 10 passed、api 36 passed、web 18 passed，门禁 356。真实 10 条抽样待数据。
+- 005 复核表单可用性：判定下拉改中文「确认 / 驳回 / 仅备注」，首项「请选择判定」且未选时禁用提交；复核历史同步中文。web 18 passed。
 
 ## 上次更新
 
@@ -154,3 +155,5 @@
 2026-12-09（#36 NL-16 模板）：按用户选择定稿三类问题「定级依据 / 证据位置 / 处置优先级」，新增 `specs/008-follow-up-qa.md`（含三类拒答与 10 条抽样口径），README/REQUIREMENTS 同步；`NL-16` 仍为未做，下一步按 008 第 6 节实现（P1）。#35 截图未拉取，已决定跳过、演示机现场看。
 
 2026-12-09（#38 NL-16 实现）：新增 `nightlens/followup.py`（三类固定问题、模板回答、`refs` 出处清单、同一输入同答案；拒答：空/未知 reason_code、无 evidence_id、证据文件缺失、derived 冒充独立证据、缺预算字段）与 `POST /api/v1/batches/{id}/alarms/{id}/ask`（404/422/200，token 中间件覆盖），详情页加三个追问按钮和「未获取到回答，请重试」。followup 10 passed、api 36 passed、web 16 passed，门禁 356 passed，ruff/mypy 0，model-load ok。10 条真实告警抽样待演示机与 `llvip10` 数据，`NL-16` 标进行中。
+
+2026-12-09（复核表单可用性）：详情页判定下拉从内部值 `confirm/reject/note` 改为「确认 / 驳回 / 仅备注」，首项「请选择判定」且未选时提交按钮禁用，避免默认「确认」被误提交；复核历史同步中文；新增 web 用例锁住显式选择。web 18 passed，门禁 356 passed。

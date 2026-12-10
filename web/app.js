@@ -538,7 +538,7 @@
       ordered.map(function (review) {
         return [
           L.formatTime(review.created_at),
-          review.verdict,
+          L.verdictLabel(review.verdict),
           review.note || "—",
           review.reviewer || "—",
           "v" + review.report_version,
@@ -551,8 +551,11 @@
     const form = el("form", "review-form");
     const verdict = el("select");
     verdict.name = "verdict";
+    const placeholder = el("option", undefined, "请选择判定");
+    placeholder.value = "";
+    verdict.append(placeholder);
     ["confirm", "reject", "note"].forEach(function (value) {
-      const option = el("option", undefined, value);
+      const option = el("option", undefined, L.verdictLabel(value));
       option.value = value;
       verdict.append(option);
     });
@@ -565,7 +568,11 @@
     reviewer.placeholder = "复核人";
     const submit = el("button", "primary", "提交复核");
     submit.type = "submit";
+    submit.disabled = true;
     const result = el("p", "review-result");
+    verdict.addEventListener("change", function () {
+      submit.disabled = !verdict.value;
+    });
 
     const verdictLabel = el("label", undefined, "判定");
     verdictLabel.append(verdict);
@@ -578,6 +585,10 @@
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       if (submit.disabled) {
+        return;
+      }
+      if (!verdict.value) {
+        result.textContent = "请先选择判定。";
         return;
       }
       submit.disabled = true;
@@ -816,7 +827,7 @@
                 "/alarm/" + encodeURIComponent(review.alarm_id),
                 review.alarm_id
               ),
-              review.verdict,
+              L.verdictLabel(review.verdict),
               review.note || "—",
               review.reviewer || "—",
               "v" + review.report_version,

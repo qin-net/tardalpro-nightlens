@@ -150,7 +150,7 @@ followup: 10 passed
   确定性：同一输入两次回答相等
 api: 36 passed（新增 3 条）
   三类问题 200 且 refs 含 evidence；未知 question 422；未知告警 404；证据文件删除后 200 + refused=true
-web: 16 passed（新增 1 条：详情页恰好三类固定问题、失败文案）
+web: 18 passed（新增：详情页恰好三类固定问题；复核判定中文标签与「必须显式选择」）
 check.sh: 356 passed，ruff 0，mypy 0，model-load ok
 requirements: 16 ids, 16 rows, 0 problems
 ```

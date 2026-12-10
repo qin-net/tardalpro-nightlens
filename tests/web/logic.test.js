@@ -128,6 +128,24 @@ test("vlm states use three distinct texts", () => {
   assert.equal(L.vlmLabel("weird"), "weird");
 });
 
+test("verdict labels are Chinese and keep unknown values visible", () => {
+  assert.deepEqual(
+    ["confirm", "reject", "note"].map(L.verdictLabel),
+    ["确认", "驳回", "仅备注"]
+  );
+  assert.equal(L.verdictLabel("odd"), "odd");
+});
+
+test("review form requires an explicit verdict choice", () => {
+  const app = fs.readFileSync(
+    path.join(__dirname, "../../web/app.js"),
+    "utf8"
+  );
+
+  assert.match(app, /请选择判定/);
+  assert.match(app, /verdict\.addEventListener\("change"/);
+});
+
 test("job status labels cover every status", () => {
   assert.deepEqual(
     ["queued", "running", "done", "partial", "failed"].map(L.jobStatusLabel),

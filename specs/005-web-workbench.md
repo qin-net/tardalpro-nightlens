@@ -258,7 +258,8 @@ node --test tests/web/logic.test.js
 - `node --test tests/web/logic.test.js`：11 passed（新增 `/job/:id` 路由与 item 状态文案）。
 - 浏览器无头验证（Chrome `--headless=new`，1440×1200，真实 10 组 SQLite）：`/`、`/batch/llvip10`、`/alarm/AL-llvip_190001-1` 均渲染成功，计数/队列/证据图/复核表单可见；复核提交后页面显示 `v2`、high 1 / mid 30，`v1` 仍为 high 0 / mid 31。
 - 无头验证发现并修复两个显示缺陷：`.error-bar` 的 `display:flex` 覆盖了 `[hidden]`，导致空错误条常驻；R2/R4/R7 文案把人工复核写成「VLM 确认/否认」，与「VLM 未运行」矛盾，改为中性的「已确认 / 尚未确认 / 已否认」。新增 `node --test` 用例锁住 `[hidden]` 规则与 R7 文案。
-- `node --test tests/web/logic.test.js`：12 passed（含隐藏错误条 CSS 回归）。
+- `node --test tests/web/logic.test.js`：18 passed（含隐藏错误条 CSS 回归；复核判定中文标签、必须显式选择）。
+- 复核表单可用性修正（2026-12-09）：判定下拉不再默认「确认」，首项为「请选择判定」且未选时提交按钮禁用；判定与历史记录显示「确认 / 驳回 / 仅备注」，不再暴露 `confirm/reject/note` 内部值。
 - 离线与 XSS 门禁：`web/` 无外部 URL；`app.js`/`logic.js` 无 `innerHTML`/`document.write`/`eval(`。
 
 ### 7.3 未完成与已知限制

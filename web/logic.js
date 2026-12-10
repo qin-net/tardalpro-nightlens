@@ -43,6 +43,12 @@
     failed: "失败",
   };
 
+  const VERDICT_LABELS = {
+    confirm: "确认",
+    reject: "驳回",
+    note: "仅备注",
+  };
+
   function levelLabel(level) {
     return LEVEL_LABELS[level] || level || "";
   }
@@ -69,6 +75,10 @@
 
   function itemStatusLabel(status) {
     return ITEM_STATUS_LABELS[status] || String(status || "");
+  }
+
+  function verdictLabel(verdict) {
+    return VERDICT_LABELS[verdict] || String(verdict || "");
   }
 
   function countRows(counts) {
@@ -146,6 +156,7 @@
     vlmLabel: vlmLabel,
     jobStatusLabel: jobStatusLabel,
     itemStatusLabel: itemStatusLabel,
+    verdictLabel: verdictLabel,
     countRows: countRows,
     formatTime: formatTime,
     isOverBudget: isOverBudget,
