@@ -120,17 +120,17 @@ python -m nightlens.api --state build/state.db --host 0.0.0.0 --token 12345678 -
 ### 7.2 结果
 
 ```
-tests/test_api.py: 33 passed
+tests/test_api.py: 36 passed（当前全量；007 新增用例 3 条）
   回环默认：127.0.0.1 / ::1 / localhost 不需要 token
   0.0.0.0 无 token：validate_host 抛 ValueError，CLI 退出 2
   0.0.0.0 + token：启动通过；未带/带错 Bearer → 401 {"detail":"unauthorized"}
   带正确 Bearer：批次、简报、证据、告警、复核历史 200
   POST /api/v1/batches/{id}/grade：带 token 仍 403 {"detail":"forbidden"}
   静态壳 / 与 /static/app.js：token 模式下仍公开，页面本身不含批次数据
-node --test tests/web/logic.test.js: 14 passed
+node --test tests/web/logic.test.js: 16 passed（当前全量；007 新增 3 条）
   新增：720px 断点下 review-form/evidence-grid 单列；44px 触控目标；
         app.js 发送 Bearer、使用 sessionStorage、提供「需要访问码」入口
-bash scripts/check.sh: 338 passed，ruff 0，mypy 0，web 14 passed，model-load ok
+bash scripts/check.sh: 356 passed，ruff 0，mypy 0，web 16 passed，model-load ok
 curl 真实监听 0.0.0.0:8877（token=12345678）:
   no-token 401 / bad-token 401 / good-token 200 {"batches":[]} / grade 403
 ```
