@@ -200,3 +200,36 @@ test("formatTime keeps unknown values visible", () => {
   assert.equal(L.formatTime(null), "—");
   assert.equal(L.formatTime("2026-12-07T10:00:00+00:00"), "2026-12-07 10:00:00 UTC");
 });
+
+test("agent badge distinguishes generated, degraded, and refused answers", () => {
+  assert.equal(L.agentBadge({ degraded: false, refused: false }), "由研判助手生成");
+  assert.equal(
+    L.agentBadge({ degraded: true, fallback: "fixed", refused: false }),
+    "已降级为固定问答"
+  );
+  assert.equal(
+    L.agentBadge({ degraded: true, fallback: null, refused: true }),
+    "研判助手不可用"
+  );
+  assert.equal(
+    L.agentBadge({ refused: true, missing: ["supported_questions"] }),
+    "不在支持范围"
+  );
+  assert.equal(
+    L.agentBadge({ refused: true, missing: ["insufficient_evidence"] }),
+    "证据不足"
+  );
+  assert.equal(L.agentBadge(null), "");
+});
+
+test("agent step label shows tool outcome without hiding failures", () => {
+  assert.equal(
+    L.agentStepLabel({ tool: "get_alarm", ok: true, error: null }),
+    "get_alarm · 成功"
+  );
+  assert.equal(
+    L.agentStepLabel({ tool: "list_queue", ok: false, error: "invalid_limit" }),
+    "list_queue · 失败：invalid_limit"
+  );
+  assert.equal(L.agentStepLabel(null), "");
+});

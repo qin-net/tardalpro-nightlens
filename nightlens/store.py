@@ -111,6 +111,20 @@ class ReviewOutcome:
     level_after: str
 
 
+@dataclass(frozen=True)
+class AgentTrace:
+    trace_id: str
+    batch_id: str
+    alarm_id: str
+    question: str
+    steps: tuple[dict[str, Any], ...]
+    refs: tuple[dict[str, Any], ...]
+    refused: bool
+    degraded: bool
+    fallback: str | None
+    created_at: str
+
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS batches (
     batch_id TEXT PRIMARY KEY,
@@ -156,6 +170,18 @@ CREATE TABLE IF NOT EXISTS reports (
     markdown_text TEXT,
     status TEXT NOT NULL,
     PRIMARY KEY (batch_id, version)
+);
+CREATE TABLE IF NOT EXISTS agent_traces (
+    trace_id TEXT PRIMARY KEY,
+    batch_id TEXT NOT NULL,
+    alarm_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    steps_json TEXT NOT NULL,
+    refs_json TEXT NOT NULL,
+    refused INTEGER NOT NULL,
+    degraded INTEGER NOT NULL,
+    fallback TEXT,
+    created_at TEXT NOT NULL
 );
 """
 
@@ -491,6 +517,78 @@ class BatchStore:
             if result.candidate_id == alarm["candidate_id"]
         )
         return ReviewOutcome(report_version=version, level_after=level_after)
+
+    def add_agent_trace(
+        self,
+        *,
+        trace_id: str,
+        batch_id: str,
+        alarm_id: str,
+        question: str,
+        steps: Sequence[dict[str, Any]],
+        refs: Sequence[dict[str, Any]],
+        refused: bool,
+        degraded: bool,
+        fallback: str | None,
+        created_at: str | None = None,
+    ) -> AgentTrace:
+        stamp = created_at or _now()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO agent_traces (trace_id, batch_id, alarm_id, question, "
+                "steps_json, refs_json, refused, degraded, fallback, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    trace_id,
+                    batch_id,
+                    alarm_id,
+                    question[:200],
+                    json.dumps(list(steps), ensure_ascii=False),
+                    json.dumps(list(refs), ensure_ascii=False),
+                    int(refused),
+                    int(degraded),
+                    fallback,
+                    stamp,
+                ),
+            )
+        return AgentTrace(
+            trace_id=trace_id,
+            batch_id=batch_id,
+            alarm_id=alarm_id,
+            question=question[:200],
+            steps=tuple(steps),
+            refs=tuple(refs),
+            refused=refused,
+            degraded=degraded,
+            fallback=fallback,
+            created_at=stamp,
+        )
+
+    def agent_traces(
+        self, batch_id: str, alarm_id: str, *, limit: int = 20
+    ) -> tuple[AgentTrace, ...]:
+        with self._connect() as conn:
+            self._batch_row(conn, batch_id)
+            rows = conn.execute(
+                "SELECT * FROM agent_traces WHERE batch_id = ? AND alarm_id = ? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (batch_id, alarm_id, max(1, min(int(limit), 100))),
+            ).fetchall()
+        return tuple(
+            AgentTrace(
+                trace_id=row["trace_id"],
+                batch_id=row["batch_id"],
+                alarm_id=row["alarm_id"],
+                question=row["question"],
+                steps=tuple(json.loads(row["steps_json"])),
+                refs=tuple(json.loads(row["refs_json"])),
+                refused=bool(row["refused"]),
+                degraded=bool(row["degraded"]),
+                fallback=row["fallback"],
+                created_at=row["created_at"],
+            )
+            for row in rows
+        )
 
     def _batch_row(self, conn: sqlite3.Connection, batch_id: str) -> sqlite3.Row:
         row = conn.execute(

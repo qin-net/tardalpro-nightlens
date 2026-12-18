@@ -421,6 +421,29 @@ table.grid tbody tr:hover {
   gap: 10px;
 }
 
+.followup-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.followup-input {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+}
+
+.agent-steps {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .followup-answer:empty {
   display: none;
 }

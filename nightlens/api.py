@@ -17,6 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.responses import Response
 
+from nightlens.agent import OllamaPlanner, Planner, map_fixed_kind, run_agent
+from nightlens.agent_tools import AgentToolbox
 from nightlens.evidence import EvidenceNotFound, EvidenceStore
 from nightlens.followup import QUESTION_KINDS
 from nightlens.followup import answer as answer_question
@@ -62,6 +64,10 @@ class AskIn(BaseModel):
     question: str
 
 
+class AgentAskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=200)
+
+
 class JobIn(BaseModel):
     batch_id: str
     input_dir: str
@@ -70,6 +76,7 @@ class JobIn(BaseModel):
     config: dict[str, Any] = Field(default_factory=dict)
 
 
+_UNSET_PLANNER = object()
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 LAN_BIND_HOST = "0.0.0.0"
 GRADE_PATH = re.compile(r"^/api/v1/batches/[^/]+/grade/?$")
@@ -148,8 +155,12 @@ def create_app(
     job_store: JobStore | None = None,
     registry: ToolRegistry | None = None,
     auth_token: str | None = None,
+    planner: Planner | None | object = _UNSET_PLANNER,
 ) -> FastAPI:
     catalog = batches if isinstance(batches, EvidenceCatalog) else EvidenceCatalog(batches)
+    agent_planner: Planner | None = (
+        OllamaPlanner() if planner is _UNSET_PLANNER else planner  # type: ignore[assignment]
+    )
     app = FastAPI(title="NightLens API", version="0.1.0")
     static_dir = Path(web_dir) if web_dir is not None else DEFAULT_WEB_DIR
 
@@ -247,12 +258,9 @@ def create_app(
             raise HTTPException(status_code=404, detail="alarm_not_found") from exc
         return {"alarm": detail.alarm, "candidates": list(detail.candidates)}
 
-    @app.post("/api/v1/batches/{batch_id}/alarms/{alarm_id}/ask")
-    def post_ask(
-        batch_id: str, alarm_id: str, body: AskIn
-    ) -> dict[str, Any]:
-        if body.question not in QUESTION_KINDS:
-            raise HTTPException(status_code=422, detail="unknown_question")
+    def _load_alarm_context(
+        batch_id: str, alarm_id: str
+    ) -> tuple[dict[str, Any], dict[str, Any], Any]:
         try:
             report = store.report(batch_id)
         except BatchNotFound as exc:
@@ -273,12 +281,20 @@ def create_app(
             detail = store.alarm_detail(batch_id, alarm_id)
         except AlarmNotFound as exc:
             raise HTTPException(status_code=404, detail="alarm_not_found") from exc
+        return report, card, detail
 
+    def _fixed_answer(
+        batch_id: str,
+        kind: str,
+        report: dict[str, Any],
+        card: dict[str, Any],
+        detail: Any,
+    ) -> Any:
         candidate = detail.candidates[0] if detail.candidates else None
         evidence_map = (candidate or {}).get("evidence") or {}
         id_to_kind = {
-            str(evidence_id): kind
-            for kind, evidence_id in evidence_map.items()
+            str(evidence_id): kind_name
+            for kind_name, evidence_id in evidence_map.items()
             if evidence_id
         }
         evidence_index: dict[str, dict[str, Any]] = {}
@@ -292,13 +308,87 @@ def create_app(
                     "exists": True,
                     "kind": id_to_kind.get(str(evidence_id), "crop"),
                 }
-
         alarm = {**card, "batch_id": batch_id}
-        return asdict(
-            answer_question(
-                body.question, alarm, report, candidate, evidence_index
-            )
+        return answer_question(kind, alarm, report, candidate, evidence_index)
+
+    @app.post("/api/v1/batches/{batch_id}/alarms/{alarm_id}/ask")
+    def post_ask(
+        batch_id: str, alarm_id: str, body: AskIn
+    ) -> dict[str, Any]:
+        if body.question not in QUESTION_KINDS:
+            raise HTTPException(status_code=422, detail="unknown_question")
+        report, card, detail = _load_alarm_context(batch_id, alarm_id)
+        return asdict(_fixed_answer(batch_id, body.question, report, card, detail))
+
+    @app.post("/api/v1/batches/{batch_id}/alarms/{alarm_id}/agent")
+    def post_agent(
+        batch_id: str, alarm_id: str, body: AgentAskIn
+    ) -> dict[str, Any]:
+        question = body.question.strip()
+        if not question:
+            raise HTTPException(status_code=422, detail="empty_question")
+        report, card, detail = _load_alarm_context(batch_id, alarm_id)
+
+        def fixed_fallback(text: str) -> Any | None:
+            kind = map_fixed_kind(text)
+            if kind is None:
+                return None
+            return _fixed_answer(batch_id, kind, report, card, detail)
+
+        def evidence_exists(evidence_id: str) -> bool:
+            try:
+                catalog.resolve(batch_id, evidence_id)
+            except (UnknownBatch, EvidenceNotFound):
+                return False
+            return True
+
+        toolbox = AgentToolbox(store, batch_id, evidence_exists=evidence_exists)
+        outcome = run_agent(
+            question,
+            batch_id=batch_id,
+            alarm_id=alarm_id,
+            toolbox=toolbox,
+            planner=agent_planner,
+            fixed_fallback=fixed_fallback,
         )
+        refs = [asdict(ref) for ref in outcome.refs]
+        steps = [asdict(step) for step in outcome.steps]
+        store.add_agent_trace(
+            trace_id=outcome.trace_id,
+            batch_id=batch_id,
+            alarm_id=alarm_id,
+            question=question,
+            steps=steps,
+            refs=refs,
+            refused=outcome.refused,
+            degraded=outcome.degraded,
+            fallback=outcome.fallback,
+        )
+        return {
+            "answer": outcome.answer,
+            "refs": refs,
+            "refused": outcome.refused,
+            "missing": list(outcome.missing),
+            "degraded": outcome.degraded,
+            "fallback": outcome.fallback,
+            "steps": steps,
+            "trace_id": outcome.trace_id,
+        }
+
+    @app.get("/api/v1/batches/{batch_id}/alarms/{alarm_id}/agent/traces")
+    def get_agent_traces(
+        batch_id: str,
+        alarm_id: str,
+        limit: int = Query(20, ge=1, le=100),
+    ) -> dict[str, Any]:
+        try:
+            store.alarm_detail(batch_id, alarm_id)
+        except BatchNotFound as exc:
+            raise HTTPException(status_code=404, detail="batch_not_found") from exc
+        except AlarmNotFound as exc:
+            raise HTTPException(status_code=404, detail="alarm_not_found") from exc
+        traces = store.agent_traces(batch_id, alarm_id, limit=limit)
+        return {"traces": [asdict(trace) for trace in traces]}
 
     @app.get("/api/v1/batches/{batch_id}/reviews")
     def get_batch_reviews(batch_id: str) -> dict[str, Any]:

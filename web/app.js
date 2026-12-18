@@ -631,9 +631,83 @@
     return form;
   }
 
+  function renderAgentResult(output, data) {
+    const nodes = [];
+    const badge = L.agentBadge(data);
+    if (badge) {
+      nodes.push(el("p", "muted", badge));
+    }
+    nodes.push(el("p", data.refused ? "warning" : "", data.answer));
+    if (data.missing && data.missing.length && !data.refused) {
+      nodes.push(el("p", "muted", "缺少：" + data.missing.join("、")));
+    }
+    if (data.refs && data.refs.length) {
+      const refs = el("ul", "refs");
+      data.refs.forEach(function (ref) {
+        refs.append(el("li", undefined, ref.type + " · " + ref.id));
+      });
+      nodes.push(refs);
+    }
+    if (data.steps && data.steps.length) {
+      const details = el("details", "agent-steps");
+      details.append(
+        el("summary", undefined, "工具调用（" + data.steps.length + "）")
+      );
+      const list = el("ul", "refs");
+      data.steps.forEach(function (step) {
+        list.append(el("li", undefined, L.agentStepLabel(step)));
+      });
+      details.append(list);
+      nodes.push(details);
+    }
+    output.replaceChildren.apply(output, nodes);
+  }
+
   function followupPanel(batchId, alarmId) {
     const wrap = el("div", "followup");
     const buttons = el("div", "followup-actions");
+    const form = el("form", "followup-form");
+    const input = el("input", "followup-input");
+    input.type = "text";
+    input.maxLength = 200;
+    input.placeholder = "用一句话提问，例如：这条为什么是高？";
+    input.setAttribute("aria-label", "自由提问");
+    const ask = el("button", "primary", "提问");
+    ask.type = "submit";
+    form.append(input, ask);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const question = input.value.trim();
+      if (!question) {
+        return;
+      }
+      ask.disabled = true;
+      output.replaceChildren(el("p", "muted", "研判中…"));
+      api(
+        "/api/v1/batches/" +
+          encodeURIComponent(batchId) +
+          "/alarms/" +
+          encodeURIComponent(alarmId) +
+          "/agent",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: question }),
+        }
+      )
+        .then(function (data) {
+          renderAgentResult(output, data);
+        })
+        .catch(function (error) {
+          output.replaceChildren(
+            el("p", "warning", "未获取到回答，请重试。")
+          );
+          showError(error);
+        })
+        .finally(function () {
+          ask.disabled = false;
+        });
+    });
     const output = el("div", "followup-answer");
     const kinds = [
       ["grade_reason", "为什么是这个等级"],
@@ -688,7 +762,7 @@
       });
       buttons.append(button);
     });
-    wrap.append(buttons, output);
+    wrap.append(buttons, form, output);
     return wrap;
   }
 

@@ -125,6 +125,39 @@
     );
   }
 
+  function agentBadge(data) {
+    if (!data) {
+      return "";
+    }
+    if (data.degraded && data.fallback === "fixed") {
+      return "已降级为固定问答";
+    }
+    if (data.degraded) {
+      return "研判助手不可用";
+    }
+    if (data.refused) {
+      const missing = Array.isArray(data.missing) ? data.missing : [];
+      if (missing.indexOf("supported_questions") >= 0) {
+        return "不在支持范围";
+      }
+      if (missing.indexOf("insufficient_evidence") >= 0) {
+        return "证据不足";
+      }
+      return "已拒答";
+    }
+    return "由研判助手生成";
+  }
+
+  function agentStepLabel(step) {
+    if (!step) {
+      return "";
+    }
+    if (step.ok) {
+      return String(step.tool || "") + " · 成功";
+    }
+    return String(step.tool || "") + " · 失败：" + String(step.error || "unknown");
+  }
+
   function parseRoute(pathname) {
     if (pathname === "/" || pathname === "") {
       return { name: "batches", params: {} };
@@ -162,6 +195,8 @@
     isOverBudget: isOverBudget,
     deferredNote: deferredNote,
     evidenceUrl: evidenceUrl,
+    agentBadge: agentBadge,
+    agentStepLabel: agentStepLabel,
     parseRoute: parseRoute,
   };
 
